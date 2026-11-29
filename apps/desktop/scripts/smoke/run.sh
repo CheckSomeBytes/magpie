@@ -4,6 +4,8 @@
 #
 #   npm run build -w magpie && apps/desktop/scripts/smoke/run.sh [editor|library|scroll|phase4|video ...]
 #
+#   apps/desktop/scripts/smoke/run.sh perf    capture latency (request → frame on screen), not a pass/fail suite
+#
 # Needs a display (X11/Wayland/WSLg). Screenshots and logs go to $SMOKE_DIR.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

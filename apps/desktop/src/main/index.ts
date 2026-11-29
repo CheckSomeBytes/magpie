@@ -16,6 +16,7 @@ import { watchNetwork } from './network';
 import { markQuitting, showMain } from './windows/main';
 import { showSettings } from './windows/settings';
 import { showTrayWindow } from './windows/tray';
+import { disposeOverlayPrewarm, initOverlayPrewarm } from './windows/overlay';
 
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 registerPrivilegedSchemes(); // must run before 'ready'
@@ -30,7 +31,10 @@ if (!app.requestSingleInstanceLock()) {
     if (!handleCli(cmd)) showMain();
   });
 
-  app.on('before-quit', () => markQuitting());
+  app.on('before-quit', () => {
+    markQuitting();
+    disposeOverlayPrewarm();
+  });
 
   // Never quit when the last window closes: tray-resident (A7).
   app.on('window-all-closed', () => {});
@@ -94,6 +98,9 @@ async function start(): Promise<void> {
   initOcr();
   initLibrary().catch((err) => console.error('[library] init failed', err));
   const hotkeys = registerHotkeys(settings.get(), (mode) => void runCapture(mode), runPreset);
+
+  // Keep the capture overlay loaded and hidden so a hotkey doesn't wait on a new window.
+  initOverlayPrewarm();
 
   const acted = handleCli(cmd);
   if (!acted && !process.argv.includes('--hidden')) showMain('library');

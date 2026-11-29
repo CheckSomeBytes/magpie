@@ -30,7 +30,7 @@ export function cropCapture(capture: CaptureResult, displayId: string, rect: Rec
   if (rectPx.x === 0 && rectPx.y === 0 && rectPx.width === frame.widthPx && rectPx.height === frame.heightPx) {
     return { png: frame.png, rectPx };
   }
-  const img = nativeImage.createFromBuffer(frame.png).crop(rectPx);
+  const img = (frame.image ?? nativeImage.createFromBuffer(frame.png)).crop(rectPx);
   return { png: img.toPNG(), rectPx };
 }
 

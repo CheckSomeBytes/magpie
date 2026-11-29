@@ -68,6 +68,15 @@ apps/desktop/
 - **Window capture:** on Linux it uses the portal's interactive picker (the only way to get one window on Wayland). On Windows it uses the overlay with z-ordered window snapping. Clicking a window in region mode also snaps on Windows.
 - **Known advisory:** `dbus-next` pins `xml2js@0.4` (prototype-pollution advisory). It only parses introspection XML from the local session bus. Replace it if the D-Bus layer gets swapped for an `ashpd` helper.
 
+## Capture speed
+
+The hotkey has to feel instant, so the capture overlay is kept warm: a hidden overlay window (one per display on Windows) sits with its page loaded, and a capture only has to hand it the frame. The window is shown once the frame is drawn, so it never flashes empty. Each idle overlay costs one renderer process of memory.
+
+- Main logs `[capture] overlay painted in N ms` for every overlay capture: the time from the request to the frozen frame being on screen.
+- `apps/desktop/scripts/smoke/run.sh perf` measures it with a 4K fake desktop. On WSLg it went from about 400 ms (new window per capture) to about 100 ms. That number excludes the OS screen grab, which the fake provider skips.
+- Windows keeps each display's bitmap and PNG-encodes it on demand, cursor display first, so the monitor you are looking at doesn't wait for the others. `MAGPIE_FAKE_RAW=1` runs the fake provider the same way.
+- Tried and dropped: sending raw pixels instead of PNG. At 4K, 33 MB over IPC took about 105 ms and over a custom protocol far longer; PNG encode plus decode was faster than either.
+
 ## Windows and design (UI redesign)
 
 - **One main window** with two views: **Library** (Ctrl 1) and **Editor** (Ctrl 2), plus a library tray under the editor (Ctrl T collapses it). Every way of opening a capture lands in the Editor view; switching captures autosaves the current one first. Recordings still open their own review window.

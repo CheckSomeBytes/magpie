@@ -101,8 +101,8 @@ export interface OverlayDisplay {
 }
 
 export interface OverlayInit {
-  /** PNG bytes of the frame that contains this overlay's display. */
-  frames: Uint8Array[];
+  /** PNG bytes, one entry per capture frame; null for frames this window never shows. */
+  frames: Array<Uint8Array | null>;
   /** Which frame each display lives in. */
   frameIndex: Record<string, number>;
   displays: OverlayDisplay[];
@@ -286,6 +286,8 @@ export interface MagpieApi {
   overlayInit(): Promise<OverlayInit>;
   overlayCommit(sel: OverlaySelection): void;
   overlayCancel(): void;
+  /** 'drawn': the frame is in the canvas, show the window. 'shown': it has been presented. */
+  overlayPainted(stage: 'drawn' | 'shown'): void;
   onOverlayDisplay(cb: (displayId: string) => void): () => void;
 
   /** The capture main asked the editor view to show, or null. */
@@ -388,6 +390,7 @@ export const CH = {
   overlayInit: 'overlay:init',
   overlayCommit: 'overlay:commit',
   overlayCancel: 'overlay:cancel',
+  overlayPainted: 'overlay:painted',
   overlayDisplay: 'overlay:display',
   editorInit: 'editor:init',
   editorSave: 'editor:save',

@@ -83,7 +83,7 @@ export async function runCapture(mode: CaptureMode, opts: CaptureOptions = {}): 
     // Overlay path: region (both OSes) or window (Windows, with snapping).
     const [c, windows] = await Promise.all([provider.captureDesktop(), provider.listWindows?.() ?? Promise.resolve([])]);
     console.log(`[capture] grabbed in ${Math.round(performance.now() - t0)} ms`);
-    const sel = await openOverlay(c, mode === 'window' ? 'window' : 'region', windows);
+    const sel = await openOverlay(c, mode === 'window' ? 'window' : 'region', windows, t0);
     if (!sel) return;
     if (sel.kind === 'switch') {
       // `busy` is still set until the finally below runs; start the next flow after it.

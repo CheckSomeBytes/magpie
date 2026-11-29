@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { DisplayInfo, Rect } from '@magpie/format';
 import type { OverlayInit } from '../../shared/ipc';
 import { containsPoint, intersect, rectFromPoints } from '../../shared/geometry';
-import { api, loadImage, pngUrl } from '../shared/api';
+import { api } from '../shared/api';
 import { Badge, Icon, Keycaps, type IconName } from '../shared/ui';
 
 const MIN_DRAG = 4; // CSS px before a press counts as a drag
@@ -79,10 +79,17 @@ const HANDLE_CURSOR: Record<Handle, string> = {
   w: 'ew-resize',
 };
 
+/** Decode off the main thread, so the page stays free to lay out while it happens. */
+async function decodeFrame(png: Uint8Array | null): Promise<ImageBitmap | null> {
+  return png ? createImageBitmap(new Blob([png as BlobPart], { type: 'image/png' })) : null;
+}
+
 export function Overlay() {
   const [init, setInit] = useState<OverlayInit | null>(null);
   const [displayId, setDisplayId] = useState<string | null>(null);
-  const [frames, setFrames] = useState<HTMLImageElement[]>([]);
+  const [frames, setFrames] = useState<Array<ImageBitmap | null>>([]);
+  /** Set once the frame is on screen; work that isn't needed for first paint waits for it. */
+  const [settled, setSettled] = useState(false);
   const [mode, setModeState] = useState<Mode>('region');
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -115,20 +122,16 @@ export function Overlay() {
   const raf = useRef(0);
 
   useEffect(() => {
-    let urls: string[] = [];
+    // In a pre-warmed window this call stays pending until a capture starts.
     void api.overlayInit().then(async (i) => {
-      urls = i.frames.map(pngUrl);
-      const imgs = await Promise.all(urls.map(loadImage));
+      const imgs = await Promise.all(i.frames.map(decodeFrame));
       setInit(i);
       setModeState(i.mode);
       setDisplayId(i.displayId ?? i.displays[0]?.info.id ?? null);
       setFrames(imgs);
     });
     const off = api.onOverlayDisplay(setDisplayId);
-    return () => {
-      off();
-      urls.forEach(URL.revokeObjectURL);
-    };
+    return off;
   }, []);
 
   const display: DisplayInfo | null = useMemo(() => init?.displays.find((d) => d.info.id === displayId)?.info ?? null, [init, displayId]);
@@ -150,8 +153,9 @@ export function Overlay() {
   }, [init, display]);
 
   /** This display's slice of the frame at physical resolution, for the loupe. */
+  // Reading back a whole 4K frame takes tens of ms, so it waits until after first paint.
   const pixels = useMemo(() => {
-    if (!frame || !display) return null;
+    if (!frame || !display || !settled) return null;
     const r = display.rectPx;
     if (r.width <= 0 || r.height <= 0) return null;
     const c = document.createElement('canvas');
@@ -165,7 +169,7 @@ export function Overlay() {
     } catch {
       return null;
     }
-  }, [frame, display]);
+  }, [frame, display, settled]);
 
   // ---- geometry helpers (read refs, so they stay stable) ----------------------
 
@@ -428,16 +432,29 @@ export function Overlay() {
     schedule();
   }, [displayId, schedule]);
 
+  const reported = useRef(false);
   useEffect(() => {
     paintBase();
     schedule();
+    if (frame && display && !reported.current) {
+      reported.current = true;
+      // The frame is in the canvas: main can show the window now.
+      api.overlayPainted('drawn');
+      // Two frames: the first rAF runs before this paint is presented.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          api.overlayPainted('shown');
+          setSettled(true);
+        }),
+      );
+    }
     const onResize = () => {
       paintBase();
       schedule();
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [paintBase, schedule]);
+  }, [paintBase, schedule, frame, display]);
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
 

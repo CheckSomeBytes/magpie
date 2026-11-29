@@ -6,7 +6,7 @@
 import { nativeImage, screen } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { mapDisplaysToDesktopImage } from '../../shared/geometry';
-import type { CaptureProvider, CaptureResult } from './types';
+import { frameFromImage, type CaptureProvider, type CaptureResult } from './types';
 
 export class FakeCapture implements CaptureProvider {
   readonly name = 'fake';
@@ -14,11 +14,13 @@ export class FakeCapture implements CaptureProvider {
 
   async captureDesktop(): Promise<CaptureResult> {
     const png = await readFile(this.file);
+    // MAGPIE_FAKE_RAW=1 hands over a bitmap, like the Windows provider does.
+    const frame = process.env['MAGPIE_FAKE_RAW'] ? frameFromImage(nativeImage.createFromBuffer(png)) : null;
     const { width, height } = nativeImage.createFromBuffer(png).getSize();
     const displays = screen.getAllDisplays().map((d) => ({ id: String(d.id), bounds: d.bounds, scaleFactor: d.scaleFactor }));
     const { maps } = mapDisplaysToDesktopImage(displays, width, height);
     return {
-      frames: [{ png, widthPx: width, heightPx: height }],
+      frames: [frame ?? { png, widthPx: width, heightPx: height }],
       displays: maps,
       frameIndex: Object.fromEntries(maps.map((m) => [m.id, 0])),
       source: 'portal',

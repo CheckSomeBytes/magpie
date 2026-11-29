@@ -1,7 +1,7 @@
 import { desktopCapturer, screen, type Display } from 'electron';
 import type { WindowRect } from '../../shared/ipc';
 import { mapDisplayToOwnFrame } from '../../shared/geometry';
-import type { CaptureFrame, CaptureProvider, CaptureResult } from './types';
+import { frameFromImage, type CaptureFrame, type CaptureProvider, type CaptureResult } from './types';
 import { listTopLevelWindows } from './win32';
 
 /**
@@ -49,12 +49,12 @@ export class WindowsCapture implements CaptureProvider {
         // Fallback: match by enumeration order when display_id is empty (seen on some drivers).
         sources[all.findIndex((a) => a.id === d.id)];
       if (!source) throw new Error(`No capture source for display ${d.id}`);
-      const img = source.thumbnail;
-      // The returned size isn't guaranteed to match the request; read the actual size.
-      const { width, height } = img.getSize();
+      // Keep the bitmap and encode on demand: PNG encoding a 4K frame costs more
+      // than the grab, so each display's overlay pays for its own frame only.
+      const frame = frameFromImage(source.thumbnail);
       frameIndex[String(d.id)] = frames.length;
-      frames.push({ png: img.toPNG(), widthPx: width, heightPx: height });
-      return mapDisplayToOwnFrame({ id: String(d.id), bounds: d.bounds, scaleFactor: d.scaleFactor }, width, height);
+      frames.push(frame);
+      return mapDisplayToOwnFrame({ id: String(d.id), bounds: d.bounds, scaleFactor: d.scaleFactor }, frame.widthPx, frame.heightPx);
     });
 
     return { frames, displays: infos, frameIndex, source: 'desktopCapturer', capturedAt: new Date().toISOString() };

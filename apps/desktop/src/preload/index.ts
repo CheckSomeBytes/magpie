@@ -13,6 +13,7 @@ const api: MagpieApi = {
   overlayInit: () => ipcRenderer.invoke(CH.overlayInit),
   overlayCommit: (sel) => ipcRenderer.send(CH.overlayCommit, sel),
   overlayCancel: () => ipcRenderer.send(CH.overlayCancel),
+  overlayPainted: (stage) => ipcRenderer.send(CH.overlayPainted, stage),
   onOverlayDisplay: (cb) => listen<[string]>(CH.overlayDisplay, cb),
 
   editorInit: () => ipcRenderer.invoke(CH.editorInit),

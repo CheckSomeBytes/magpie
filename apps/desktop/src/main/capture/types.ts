@@ -1,3 +1,4 @@
+import type { NativeImage } from 'electron';
 import type { DisplayInfo } from '@magpie/format';
 import type { WindowRect } from '../../shared/ipc';
 
@@ -7,9 +8,27 @@ import type { WindowRect } from '../../shared/ipc';
  *  - Windows desktopCapturer: one frame per display.
  */
 export interface CaptureFrame {
-  png: Buffer;
+  /** PNG bytes. Encoded on first use when the frame came from a bitmap. */
+  readonly png: Buffer;
+  /** The decoded bitmap, when the provider has one. Crops are cut from it directly. */
+  readonly image?: NativeImage;
   widthPx: number;
   heightPx: number;
+}
+
+/** A frame backed by a bitmap; its PNG is only encoded if something asks for it. */
+export function frameFromImage(image: NativeImage): CaptureFrame {
+  // Read the actual size: a grab isn't guaranteed to match the size requested.
+  const { width, height } = image.getSize();
+  let png: Buffer | null = null;
+  return {
+    image,
+    widthPx: width,
+    heightPx: height,
+    get png(): Buffer {
+      return (png ??= image.toPNG());
+    },
+  };
 }
 
 export interface CaptureResult {

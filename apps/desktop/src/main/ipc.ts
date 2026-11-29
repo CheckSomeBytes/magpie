@@ -19,7 +19,7 @@ import { recordCancel, recordChunk, recordFinish, recordInit, recordStart } from
 import { scrollCancel, scrollFinish, scrollInit, scrollPhase } from './windows/scroll';
 import { openVideo, videoExport, videoInit, videoReveal, videoTrash } from './windows/video';
 import { isVideoFile } from './media/sidecar';
-import { overlayCancel, overlayCommit, overlayInitFor } from './windows/overlay';
+import { overlayCancel, overlayCommit, overlayInitFor, overlayPainted } from './windows/overlay';
 
 const MODES: readonly CaptureMode[] = CAPTURE_MODES;
 
@@ -27,6 +27,7 @@ export function setupIpc(): void {
   ipcMain.handle(CH.overlayInit, (e) => overlayInitFor(e.sender));
   ipcMain.on(CH.overlayCommit, (e, sel: OverlaySelection) => overlayCommit(e.sender, sel));
   ipcMain.on(CH.overlayCancel, (e) => overlayCancel(e.sender));
+  ipcMain.on(CH.overlayPainted, (e, stage: unknown) => overlayPainted(e.sender, stage === 'shown' ? 'shown' : 'drawn'));
 
   ipcMain.handle(CH.editorInit, (e) => editorInitFor(e.sender));
   ipcMain.handle(CH.editorLoad, (e, path: string) => editorLoad(e.sender, String(path ?? '')));
