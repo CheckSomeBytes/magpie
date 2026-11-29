@@ -5,8 +5,12 @@ export interface CliCommand {
   open: string[];
   /** --doctor: print diagnostics and exit. */
   doctor: boolean;
-  /** --library: open the library window. */
+  /** --library: open the main window on the Library view. */
   library: boolean;
+  /** --tray: open the tray command list. */
+  tray: boolean;
+  /** --settings: open Settings. */
+  settings: boolean;
   /** --preset=<name or id>: run a capture preset. */
   preset: string | null;
 }
@@ -19,7 +23,7 @@ const MODES: readonly CaptureMode[] = CAPTURE_MODES;
  * executable and, in dev, the app path; we only look at flags and .magpie files.
  */
 export function parseCli(argv: readonly string[]): CliCommand {
-  const out: CliCommand = { capture: null, open: [], doctor: false, library: false, preset: null };
+  const out: CliCommand = { capture: null, open: [], doctor: false, library: false, tray: false, settings: false, preset: null };
   const asMode = (v: string | undefined): CaptureMode | null => {
     const m = v === 'fullscreen' ? 'full' : v;
     return m && (MODES as readonly string[]).includes(m) ? (m as CaptureMode) : null;
@@ -36,6 +40,8 @@ export function parseCli(argv: readonly string[]): CliCommand {
     } else if (arg.startsWith('--capture=')) out.capture = asMode(arg.slice('--capture='.length)) ?? out.capture;
     else if (arg === '--doctor') out.doctor = true;
     else if (arg === '--library') out.library = true;
+    else if (arg === '--tray') out.tray = true;
+    else if (arg === '--settings') out.settings = true;
     else if (arg.startsWith('--preset=')) out.preset = arg.slice('--preset='.length) || null;
     else if (!arg.startsWith('-') && arg.toLowerCase().endsWith('.magpie')) out.open.push(arg);
   }

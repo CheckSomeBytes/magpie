@@ -135,6 +135,8 @@ export function overlayInitFor(sender: WebContents): OverlayInit {
     windows: s.windows,
     showDisplayPicker: process.platform === 'linux' && displays.length > 1,
     mode: s.mode,
+    source: s.capture.source,
+    capturedAt: s.capture.capturedAt,
   };
 }
 

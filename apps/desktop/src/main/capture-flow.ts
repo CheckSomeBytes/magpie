@@ -9,8 +9,8 @@ import { CaptureCancelled, cropCapture, displaySlice, getCaptureProvider, type C
 import { copyPng } from './clipboard';
 import { settings } from './settings';
 import { autosaveRoot, createProjectFromCapture, loadProject } from './store/project-store';
-import { openEditor } from './windows/editor';
-import { hideHomeForCapture } from './windows/home';
+import { openEditor } from './windows/main';
+import { hideTrayForCapture } from './windows/tray';
 import { isOverlayOpen, openOverlay } from './windows/overlay';
 import { startRecording } from './windows/record';
 import { startScrollSession } from './windows/scroll';
@@ -40,13 +40,13 @@ export function runPreset(idOrName: string): void {
 export async function runCapture(mode: CaptureMode, opts: CaptureOptions = {}): Promise<void> {
   if (mode === 'video') {
     // Hotkey again (or the panel's Stop) ends the recording.
-    hideHomeForCapture();
+    hideTrayForCapture();
     startRecording();
     return;
   }
   if (mode === 'scroll') {
     // Its own session window; pressing the hotkey again finishes recording.
-    hideHomeForCapture();
+    hideTrayForCapture();
     startScrollSession();
     return;
   }
@@ -54,7 +54,7 @@ export async function runCapture(mode: CaptureMode, opts: CaptureOptions = {}): 
   busy = true;
   const t0 = performance.now();
   try {
-    if (hideHomeForCapture()) await delay(250); // let the compositor repaint without it
+    if (hideTrayForCapture()) await delay(250); // let the compositor repaint without it
     if (opts.delayMs) {
       notify('Magpie', `Capturing in ${Math.round(opts.delayMs / 1000)} s…`);
       await delay(opts.delayMs);
@@ -85,8 +85,15 @@ export async function runCapture(mode: CaptureMode, opts: CaptureOptions = {}): 
     console.log(`[capture] grabbed in ${Math.round(performance.now() - t0)} ms`);
     const sel = await openOverlay(c, mode === 'window' ? 'window' : 'region', windows);
     if (!sel) return;
+    if (sel.kind === 'switch') {
+      // `busy` is still set until the finally below runs; start the next flow after it.
+      const next = sel.mode;
+      setImmediate(() => void runCapture(next, opts));
+      return;
+    }
     if (sel.kind === 'display') await finish(c, displaySlice(c, sel.displayId).png, 'crop', opts);
-    else await finish(c, cropCapture(c, sel.displayId, sel.rect).png, null, opts);
+    else if (sel.kind === 'full') await finish(c, displaySlice(c, sel.displayId).png, null, opts);
+    else await finish(c, cropCapture(c, sel.displayId, sel.rect).png, null, { ...opts, sourceApp: sel.windowTitle });
   } catch (err) {
     if (err instanceof CaptureCancelled) return;
     console.error('[capture] failed', err);
@@ -101,7 +108,12 @@ function wholeFrame(c: CaptureResult): Buffer {
   return c.frames[0]!.png;
 }
 
-async function finish(c: CaptureResult, png: Buffer, startTool: AnnotationType | 'crop' | null, opts: CaptureOptions = {}): Promise<void> {
+async function finish(
+  c: CaptureResult,
+  png: Buffer,
+  startTool: AnnotationType | 'crop' | null,
+  opts: CaptureOptions & { sourceApp?: string } = {},
+): Promise<void> {
   const { width, height } = nativeImage.createFromBuffer(png).getSize();
   if (opts.copy ?? settings.get().copyOnCapture) await copyPng(png);
   const { path, project } = await createProjectFromCapture({
@@ -113,8 +125,9 @@ async function finish(c: CaptureResult, png: Buffer, startTool: AnnotationType |
     capturedAt: c.capturedAt,
     tags: opts.tags,
     title: opts.title,
+    sourceApp: opts.sourceApp,
   });
-  if (opts.openEditor === false) {
+  if ((opts.openEditor ?? settings.get().openEditorAfterCapture) === false) {
     notify('Saved to library', `${width} × ${height}${opts.copy ? ', copied to clipboard' : ''}`);
     return;
   }

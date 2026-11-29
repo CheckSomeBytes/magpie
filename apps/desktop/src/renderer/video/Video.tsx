@@ -32,7 +32,7 @@ export function Video() {
       .videoInit()
       .then((i) => {
         setInfo(i);
-        document.title = `${i.name} — Magpie`;
+        document.title = `${i.name} · Magpie`;
         setDuration(i.duration);
         setEnd(i.duration);
         setGifWidth(Math.min(640, i.width));

@@ -1,7 +1,9 @@
+/* Capture overlay. Colors come from base.css tokens only. */
+
 html,
 body,
 #root {
-  background: #000;
+  background: var(--ground);
   overflow: hidden;
   user-select: none;
 }
@@ -12,61 +14,193 @@ body,
   cursor: crosshair;
 }
 
-.stage canvas {
+.stage > canvas.layer {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.picker,
-.hint {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 6px 8px;
-  border-radius: 999px;
-  background: rgba(20, 22, 26, 0.88);
-  color: #e8eaed;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  font-size: 12px;
-  cursor: default;
-  z-index: 2;
-}
-
-.picker {
-  top: 16px;
-}
-
-.hint {
-  bottom: 20px;
-  padding: 6px 14px;
+/* While drawing or resizing, chrome must not swallow the pointer. */
+.stage.dragging .chrome {
   pointer-events: none;
 }
 
-.picker button {
-  border-radius: 999px;
-  padding: 3px 10px;
-  background: transparent;
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #e8eaed;
+/* ---- floating mode bar ------------------------------------------------------- */
+
+.topbar {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: default;
 }
 
-.picker button.active {
-  background: #4c8dff;
-  border-color: #4c8dff;
-  color: #fff;
+.modebar,
+.picker,
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  color: var(--text);
+  border-radius: var(--radius-panel);
+  box-shadow: 0 0 0 1px var(--border);
+  white-space: nowrap;
 }
 
+.modebar .badge {
+  margin: 0 4px 0 2px;
+}
+
+.modebar .sep,
 .picker .sep {
   width: 1px;
-  align-self: stretch;
-  background: rgba(255, 255, 255, 0.18);
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+  flex: none;
 }
 
-.hidden {
-  visibility: hidden;
+.modebar button.mode {
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+}
+.modebar button.mode:hover:not(:disabled) {
+  background: var(--raised);
+}
+.modebar button.mode .icon {
+  color: var(--text-2);
+}
+.modebar button.mode.active,
+.modebar button.mode.active:hover:not(:disabled) {
+  background: var(--teal);
+  color: var(--teal-ink);
+  box-shadow: 2px 2px 0 var(--teal-shadow);
+}
+.modebar button.mode.active .icon {
+  color: var(--teal-ink);
+}
+.modebar button.mode.active kbd {
+  background: transparent;
+  color: var(--teal-ink);
+  box-shadow: inset 0 0 0 1px var(--teal-shadow);
+}
+
+.rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--coral);
+  flex: none;
+}
+
+button.act {
+  height: 28px;
+  padding: 0 10px 0 4px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+}
+button.act:hover:not(:disabled) {
+  background: var(--raised);
+}
+
+/* ---- Linux display picker ------------------------------------------------------ */
+
+.picker {
+  padding-left: 10px;
+}
+.picker .label {
+  color: var(--text-2);
+  margin-right: 4px;
+}
+
+/* ---- hint ------------------------------------------------------------------------ */
+
+.hint {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  z-index: 3;
+  gap: 6px;
+  padding: 4px 10px;
+  color: var(--text-2);
+  font-size: 12px;
+  pointer-events: none;
+}
+.hint .dot {
+  color: var(--text-2);
+}
+
+/* ---- selection readout --------------------------------------------------------- */
+
+.readout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+  will-change: transform;
+}
+.readout .badge.mono {
+  font-family: var(--font-mono);
+}
+.readout .win-title {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- loupe ----------------------------------------------------------------------- */
+
+.loupe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: 144px;
+  background: var(--surface);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 1px var(--border);
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+.loupe canvas {
+  display: block;
+  width: 144px;
+  height: 144px;
+  image-rendering: pixelated;
+}
+.loupe-info {
+  padding: 5px 8px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--text);
+}
+.loupe-info .dim {
+  color: var(--text-2);
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--border);
 }

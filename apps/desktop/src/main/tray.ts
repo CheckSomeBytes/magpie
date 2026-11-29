@@ -1,11 +1,13 @@
 import { app, Menu, nativeImage, shell, Tray } from 'electron';
 import { mkdir } from 'node:fs/promises';
 import trayIconPath from '../../resources/icons/tray.png?asset';
+import traySymbolicPath from '../../resources/icons/tray-symbolic.png?asset';
 import { openProjectDialog, runCapture, runPreset } from './capture-flow';
 import { settings } from './settings';
 import { autosaveRoot } from './store/project-store';
-import { showHome } from './windows/home';
-import { showLibrary } from './windows/library';
+import { showMain } from './windows/main';
+import { showSettings } from './windows/settings';
+import { showTrayWindow } from './windows/tray';
 
 let tray: Tray | null = null;
 
@@ -22,7 +24,7 @@ export function trayNotice(title: string, body: string): void {
 
 /** The app stays resident in the tray so copied images remain pasteable on Wayland (A7). */
 export function createTray(): Tray {
-  const icon = nativeImage.createFromPath(trayIconPath);
+  const icon = nativeImage.createFromPath(process.platform === 'linux' ? traySymbolicPath : trayIconPath);
   tray = new Tray(icon);
   tray.setToolTip('Magpie');
   const build = () => {
@@ -37,7 +39,8 @@ export function createTray(): Tray {
         ? [{ label: 'Presets', submenu: presets.map((p) => ({ label: p.name, click: () => runPreset(p.id) })) }]
         : []),
       { type: 'separator' },
-      { label: 'Library…', click: () => showLibrary() },
+      { label: 'Command list…', click: () => showTrayWindow() },
+      { label: 'Library', click: () => showMain('library') },
       { label: 'Open Project…', click: () => void openProjectDialog() },
       {
         label: 'Open Captures Folder',
@@ -48,7 +51,7 @@ export function createTray(): Tray {
         },
       },
       { type: 'separator' },
-      { label: 'Settings & Diagnostics…', click: () => showHome() },
+      { label: 'Settings…', click: () => showSettings() },
       { label: 'Quit Magpie', click: () => app.quit() },
     ]);
   };
@@ -57,7 +60,7 @@ export function createTray(): Tray {
     if (next.capturePresets !== prev.capturePresets) tray?.setContextMenu(build());
   });
   tray.setContextMenu(menu);
-  // Windows: left click opens home. (GNOME AppIndicator only shows the menu.)
-  tray.on('click', () => showHome());
+  // Windows: left click opens the command list. (GNOME AppIndicator only shows the menu.)
+  tray.on('click', () => showTrayWindow());
   return tray;
 }

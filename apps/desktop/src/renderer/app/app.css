@@ -1,0 +1,68 @@
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.views {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.views > [hidden] {
+  display: none !important;
+}
+
+.view-switch {
+  margin-left: 6px;
+}
+.view-switch button {
+  gap: 8px;
+  padding: 0 8px 0 10px;
+}
+.view-switch button .kbd {
+  height: 16px;
+  min-width: 16px;
+  font-size: 10px;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 2px;
+  color: inherit;
+  opacity: 0.75;
+}
+.new-capture {
+  margin-right: 8px;
+}
+.new-capture .kbd {
+  height: 18px;
+  min-width: 18px;
+  font-size: 10px;
+  box-shadow: none;
+}
+
+.doc-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 44vw;
+  -webkit-app-region: no-drag;
+}
+.doc-title-text {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  cursor: text;
+}
+.doc-title-text:hover {
+  background: var(--raised);
+}
+.doc-title-input {
+  height: 26px;
+  font-weight: 600;
+  width: 320px;
+  max-width: 40vw;
+}

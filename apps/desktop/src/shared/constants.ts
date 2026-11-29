@@ -14,11 +14,12 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   linuxRegionMode: 'overlay',
   autosaveDir: null,
-  copyOnCapture: false,
+  copyOnCapture: true,
   exportPngOnSave: false,
   launchAtLogin: false,
   ocrEnabled: true,
   capturePresets: [],
   recordMic: false,
   recordSystemAudio: false,
+  openEditorAfterCapture: true,
 };

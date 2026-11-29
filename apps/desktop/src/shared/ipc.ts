@@ -55,6 +55,8 @@ export interface Settings {
   recordMic: boolean;
   /** Video (Phase 5, Windows only): record system audio (loopback). */
   recordSystemAudio: boolean;
+  /** Show a new capture in the editor (off = save to the library quietly). */
+  openEditorAfterCapture: boolean;
 }
 
 export interface HotkeyStatus {
@@ -62,6 +64,29 @@ export interface HotkeyStatus {
   mode: CaptureMode | `preset:${string}`;
   accelerator: string;
   ok: boolean;
+  /** Why it isn't bound, in a few words ("Held by Snipping Tool"). */
+  reason?: string;
+  /** What the Fix button does. */
+  fix?: 'snipping-tool' | 'gnome-shortcuts' | 'rebind';
+}
+
+export type MainView = 'library' | 'editor';
+export const SETTINGS_SECTIONS = ['general', 'capture', 'hotkeys', 'storage', 'ocr', 'recording', 'privacy'] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+export interface AppInfo {
+  version: string;
+  home: string;
+  /** Outbound http(s)/ws requests any window has made since launch (dev server excluded). */
+  networkRequests: number;
+}
+
+export interface OcrStatus {
+  enabled: boolean;
+  paused: boolean;
+  running: boolean;
+  /** Captures still waiting to be read. */
+  pending: number;
 }
 
 /** A window the overlay can snap to (Windows only), logical coords, z-order top first. */
@@ -87,16 +112,29 @@ export interface OverlayInit {
   /** Linux: a single overlay that may not know where it landed, so show a picker. */
   showDisplayPicker: boolean;
   mode: 'region' | 'window';
+  /** Where the frozen frame came from; 'portal' shows the GNOME handoff badge. */
+  source: 'portal' | 'desktopCapturer';
+  /** ISO time the frame was grabbed. */
+  capturedAt: string;
 }
 
 export type OverlaySelection =
   /** rect is logical, relative to the display's top-left. */
-  | { kind: 'region'; displayId: string; rect: Rect }
+  | { kind: 'region'; displayId: string; rect: Rect; windowTitle?: string }
   /** Send the whole display to the editor with crop active. */
-  | { kind: 'display'; displayId: string };
+  | { kind: 'display'; displayId: string }
+  /** Capture the whole display as-is (Full mode, F). */
+  | { kind: 'full'; displayId: string }
+  /** Close the overlay and start another capture flow (L, Shift+R). */
+  | { kind: 'switch'; mode: 'scroll' | 'video' };
 
 export interface EditorInit {
   path: string;
+  /** Display title (manifest title, or the file name). */
+  title: string;
+  customTitle: boolean;
+  tags: string[];
+  fileSize: number;
   manifest: Manifest;
   original: Uint8Array;
   doc: AnnotationDoc;
@@ -107,6 +145,8 @@ export interface EditorInit {
 }
 
 export interface SavePayload {
+  /** The project this doc belongs to (the editor view switches between captures). */
+  path: string;
   doc: AnnotationDoc;
   thumbWebp: Uint8Array | null;
   /** Present on an explicit save when exportPngOnSave is set. */
@@ -192,10 +232,20 @@ export interface LibraryItem {
   kind: 'image' | 'video';
   /** Seconds, for videos. */
   duration: number | null;
+  fileSize: number;
+  /** The app or window the capture came from, when known. */
+  source: string | null;
+  /** null = OCR not run yet; 0 = no text found. */
+  ocrChars: number | null;
 }
 
 export interface LibraryQuery {
   text?: string;
+  /** Created at or after this ISO time. */
+  since?: string;
+  kind?: 'image' | 'video';
+  /** Only captures where OCR found text. */
+  hasText?: boolean;
   /** All of these tags (AND). */
   tags?: string[];
   untagged?: boolean;
@@ -216,10 +266,18 @@ export interface TagCount {
 
 export interface LibraryOverview {
   root: string;
+  home: string;
   all: number;
   untagged: number;
+  /** Since local midnight. */
+  today: number;
+  recordings: number;
+  hasText: number;
+  bytes: number;
   tags: TagCount[];
   scanning: boolean;
+  watching: boolean;
+  ocr: OcrStatus;
 }
 
 export interface MagpieApi {
@@ -230,13 +288,43 @@ export interface MagpieApi {
   overlayCancel(): void;
   onOverlayDisplay(cb: (displayId: string) => void): () => void;
 
-  editorInit(): Promise<EditorInit>;
+  /** The capture main asked the editor view to show, or null. */
+  editorInit(): Promise<EditorInit | null>;
+  /** Load a capture into the editor view (main remembers it as the open one). */
+  editorLoad(path: string): Promise<EditorInit>;
+  /** Main wants the editor view to open `path` (after flushing the current one), or to drop the open capture (null; discard = don't save, it was trashed). */
+  onEditorOpen(cb: (path: string | null, discard: boolean) => void): () => void;
   editorSave(payload: SavePayload): Promise<{ path: string }>;
   editorCopy(png: Uint8Array): Promise<void>;
-  editorExportPng(png: Uint8Array): Promise<string | null>;
+  /** Save dialog with PNG/JPEG; returns the written path. */
+  exportImage(png: Uint8Array, suggestedPath: string): Promise<string | null>;
+  /** Pick a folder and write each PNG into it (never overwriting). Returns the folder, or null. */
+  exportImagesToFolder(files: Array<{ name: string; png: Uint8Array }>): Promise<string | null>;
   editorCloseReady(): void;
-  editorClose(): void;
   onEditorRequestClose(cb: () => void): () => void;
+
+  winMinimize(): void;
+  winToggleMaximize(): void;
+  winClose(): void;
+  winIsMaximized(): Promise<boolean>;
+  onWinMaximized(cb: (maximized: boolean) => void): () => void;
+
+  showMain(view?: MainView): void;
+  onMainView(cb: (view: MainView) => void): () => void;
+  openSettings(section?: SettingsSection, focus?: string): void;
+  onSettingsSection(cb: (section: SettingsSection, focus?: string) => void): () => void;
+  openProjectDialog(): void;
+  /** Tray window: hide it (Esc), and hear when it is shown again (refocus search). */
+  hideTray(): void;
+  onTrayShown(cb: () => void): () => void;
+  openCapturesFolder(): void;
+  quit(): void;
+  appInfo(): Promise<AppInfo>;
+  /** Run the Fix action for a hotkey that failed to bind. */
+  fixHotkey(mode: string): Promise<void>;
+  ocrSetPaused(paused: boolean): Promise<void>;
+  /** Move the whole captures folder to the system trash, after a native confirm. */
+  libraryDeleteAll(): Promise<boolean>;
 
   capture(mode: CaptureMode): void;
   getSettings(): Promise<Settings>;
@@ -280,6 +368,9 @@ export interface MagpieApi {
   onScrollStop(cb: () => void): () => void;
 
   openLibrary(): void;
+  libraryItemByPath(path: string): Promise<LibraryItem | null>;
+  /** Project data for a library capture without opening it (flatten for Copy/Export). */
+  libraryProject(id: number): Promise<EditorInit | null>;
   libraryQuery(q: LibraryQuery): Promise<LibraryResult>;
   libraryOverview(): Promise<LibraryOverview>;
   librarySetTitle(id: number, title: string): Promise<void>;
@@ -301,10 +392,32 @@ export const CH = {
   editorInit: 'editor:init',
   editorSave: 'editor:save',
   editorCopy: 'editor:copy',
-  editorExportPng: 'editor:export-png',
+  editorLoad: 'editor:load',
+  editorOpen: 'editor:open',
+  exportImage: 'app:export-image',
+  exportImagesToFolder: 'app:export-images-to-folder',
   editorCloseReady: 'editor:close-ready',
-  editorClose: 'editor:close',
   editorRequestClose: 'editor:request-close',
+  winMinimize: 'win:minimize',
+  winToggleMaximize: 'win:toggle-maximize',
+  winClose: 'win:close',
+  winIsMaximized: 'win:is-maximized',
+  winMaximized: 'win:maximized',
+  showMain: 'app:show-main',
+  mainView: 'app:main-view',
+  openSettings: 'app:open-settings',
+  settingsSection: 'app:settings-section',
+  openProjectDialog: 'app:open-project-dialog',
+  hideTray: 'tray:hide',
+  trayShown: 'tray:shown',
+  openCapturesFolder: 'app:open-captures-folder',
+  quit: 'app:quit',
+  appInfo: 'app:info',
+  fixHotkey: 'settings:fix-hotkey',
+  ocrSetPaused: 'ocr:set-paused',
+  libraryDeleteAll: 'library:delete-all',
+  libraryItemByPath: 'library:item-by-path',
+  libraryProject: 'library:project',
   capture: 'app:capture',
   getSettings: 'settings:get',
   setSettings: 'settings:set',

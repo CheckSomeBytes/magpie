@@ -48,7 +48,7 @@ body,
   padding: 8px 10px 8px 16px;
   border-radius: 999px;
   background: rgba(20, 22, 26, 0.92);
-  color: #e8eaed;
+  color: var(--text);
   border: 1px solid rgba(255, 255, 255, 0.12);
   max-width: calc(100vw - 32px);
   flex-wrap: wrap;
@@ -213,10 +213,10 @@ body,
   border-radius: 999px;
   background: transparent;
   border-color: rgba(255, 255, 255, 0.25);
-  color: #e8eaed;
+  color: var(--text);
 }
 .select-bar button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--handle);
 }

@@ -12,6 +12,7 @@ import { dataUrlToBytes } from '../shared/api';
 import { AnnotationNode } from './shapes';
 import { newId, useEditor } from './store';
 import type { Tool } from './tools';
+import { token } from '../app/state';
 
 export interface FlattenOptions {
   maxWidth?: number;
@@ -124,7 +125,8 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         if (shift) [dx, dy] = snap45(dx, dy);
-        return { id, type: t, x: a.x, y: a.y, rotation: 0, style, data: { points: [0, 0, dx, dy] } };
+        if (t === 'arrow') return { id, type: 'arrow', x: a.x, y: a.y, rotation: 0, style, data: { points: [0, 0, dx, dy], head: ed().arrowHead } };
+        return { id, type: 'line', x: a.x, y: a.y, rotation: 0, style, data: { points: [0, 0, dx, dy] } };
       }
       case 'rect':
       case 'blur': {
@@ -402,7 +404,8 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
 
   // ---- render ---------------------------------------------------------------
   const interactiveFor = (a: Annotation) => !cropping && (tool === 'select' || a.id === selectedId);
-  const anchorR = 7 / s;
+  const anchorR = 6 / s;
+  const teal = token('--teal');
   const twoPoint = selected && (selected.type === 'arrow' || selected.type === 'line') && !cropping ? selected : null;
   const cropRect = cropDraft ?? crop ?? full;
 
@@ -465,9 +468,13 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
             rotateEnabled={trConfig.rotateEnabled}
             keepRatio={trConfig.keepRatio}
             ignoreStroke
-            anchorSize={9}
-            borderStroke="#4c8dff"
-            anchorStroke="#4c8dff"
+            anchorSize={10}
+            anchorCornerRadius={5}
+            borderStroke={teal}
+            borderDash={[5, 4]}
+            anchorStroke="#ffffff"
+            anchorStrokeWidth={1.5}
+            anchorFill={teal}
             onTransform={onTransform}
             onTransformEnd={onTransformEnd}
             boundBoxFunc={(oldBox, newBox) => (newBox.width < 6 || newBox.height < 6 ? oldBox : newBox)}
@@ -480,8 +487,8 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
                   x={twoPoint.x + twoPoint.data.points[i * 2]!}
                   y={twoPoint.y + twoPoint.data.points[i * 2 + 1]!}
                   radius={anchorR}
-                  fill="#ffffff"
-                  stroke="#4c8dff"
+                  fill={teal}
+                  stroke="#ffffff"
                   strokeWidth={2 / s}
                   draggable
                   onMouseDown={(e) => (e.cancelBubble = true)}
@@ -496,7 +503,10 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
                         const abs = [cur.x + cur.data.points[0], cur.y + cur.data.points[1], cur.x + cur.data.points[2], cur.y + cur.data.points[3]];
                         abs[i * 2] = ax;
                         abs[i * 2 + 1] = ay;
-                        return { ...cur, x: abs[0]!, y: abs[1]!, data: { points: [0, 0, abs[2]! - abs[0]!, abs[3]! - abs[1]!] } };
+                        const points: [number, number, number, number] = [0, 0, abs[2]! - abs[0]!, abs[3]! - abs[1]!];
+                        return cur.type === 'arrow'
+                          ? { ...cur, x: abs[0]!, y: abs[1]!, data: { ...cur.data, points } }
+                          : { ...cur, x: abs[0]!, y: abs[1]!, data: { ...cur.data, points } };
                       },
                       { history: false },
                     );
@@ -511,10 +521,10 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
               y={cropDraft.y}
               width={cropDraft.width}
               height={cropDraft.height}
-              stroke="#4c8dff"
+              stroke={teal}
               strokeWidth={1.5 / s}
               dash={[6 / s, 4 / s]}
-              fill="rgba(76,141,255,0.12)"
+              fill="rgba(47,163,160,0.14)"
               listening={false}
             />
           )}
@@ -548,7 +558,7 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
                   ed().setCrop(clampRect(r, W, H));
                 }}
               />
-              {!cropDraft && <Transformer ref={cropTrRef} rotateEnabled={false} keepRatio={false} ignoreStroke anchorSize={10} borderStroke="#ffffff" anchorStroke="#ffffff" anchorFill="#4c8dff" />}
+              {!cropDraft && <Transformer ref={cropTrRef} rotateEnabled={false} keepRatio={false} ignoreStroke anchorSize={10} anchorCornerRadius={5} borderStroke="#ffffff" anchorStroke="#ffffff" anchorFill={teal} />}
             </>
           )}
         </Layer>
@@ -563,7 +573,7 @@ export const CanvasView = forwardRef<CanvasHandle, Props>(function CanvasView({ 
             top: (editing.y - view.y) * s,
             width: editing.data.width * s,
             fontSize: (editing.style.fontSize ?? 28) * s,
-            fontFamily: editing.style.fontFamily ?? 'system-ui, sans-serif',
+            fontFamily: editing.style.fontFamily ?? 'Inter, system-ui, sans-serif',
             color: editing.style.stroke,
             padding: 4 * s,
             transform: `rotate(${editing.rotation}deg)`,

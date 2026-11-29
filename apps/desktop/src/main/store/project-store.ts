@@ -85,6 +85,8 @@ export interface NewCapture {
   capturedAt: string;
   tags?: string[];
   title?: string;
+  /** Window or app the capture came from, when known. */
+  sourceApp?: string;
 }
 
 /** Every capture is autosaved as a .magpie immediately (§8). */
@@ -105,6 +107,7 @@ export async function createProjectFromCapture(c: NewCapture): Promise<{ path: s
       thumb: 'thumb.png',
       ...(c.tags?.length ? { tags: normalizeTags(c.tags) } : {}),
       ...(c.title?.trim() ? { title: c.title.trim() } : {}),
+      ...(c.sourceApp?.trim() ? { sourceApp: c.sourceApp.trim().slice(0, 200) } : {}),
     },
     original: c.png,
     doc: emptyDoc(),

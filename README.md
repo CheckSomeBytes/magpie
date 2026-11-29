@@ -33,7 +33,7 @@ npm run install-desktop-entry -w magpie          # writes ~/.local/share/applica
 npm run install-desktop-entry -w magpie -- --remove
 ```
 
-Diagnostics: tray → *Settings & Diagnostics… → Run checks*, or `electron apps/desktop --doctor`.
+Diagnostics: Settings → General → *Run checks*, or `electron apps/desktop --doctor`.
 
 **UI work without a portal** (WSL, CI, non-GNOME): `MAGPIE_FAKE_CAPTURE=/path/to/desktop.png npm run dev` serves that PNG as the desktop. Unpackaged builds only.
 
@@ -45,12 +45,14 @@ packages/stitcher/           scrolling-capture stitcher (row signatures, offset 
 apps/desktop/
   src/main/                  tray, hotkeys, capture flow, IPC, settings, doctor, autostart
     capture/                 CaptureProvider: linux-portal (dbus-next → Screenshot portal), windows (desktopCapturer + koffi Win32), fake
-    windows/                 overlay (region select), editor, home
+    windows/                 main (Library + Editor views), tray (command list), settings, overlay, scroll, record, video
     store/project-store.ts   autosave to ~/Pictures/Magpie/YYYY/MM/*.magpie (atomic, per-file locked writes)
     library/                 db.ts (node:sqlite + FTS5 index), indexer.ts (scan/sync), service.ts (watcher, thumbs, edits)
   src/preload/               contextBridge API (sandboxed renderers)
   src/shared/                IPC contract, geometry (logical↔physical mapping), CLI, accelerators. Tested.
-  src/renderer/{overlay,editor,home,library,scroll}/
+  src/renderer/app/          main window shell (title bar, view switch); hosts library/ and editor/
+  src/renderer/{tray,settings,overlay,scroll,record,video}/
+  src/renderer/shared/       design tokens (base.css), bundled Inter + JetBrains Mono, shared chrome (ui.tsx)
   scripts/smoke/             end-to-end CDP smoke tests with fake capture sources (run.sh)
   resources/                 icons (scripts/make-icons.mjs), .desktop file
 ```
@@ -66,9 +68,19 @@ apps/desktop/
 - **Window capture:** on Linux it uses the portal's interactive picker (the only way to get one window on Wayland). On Windows it uses the overlay with z-ordered window snapping. Clicking a window in region mode also snaps on Windows.
 - **Known advisory:** `dbus-next` pins `xml2js@0.4` (prototype-pollution advisory). It only parses introspection XML from the local session bus. Replace it if the D-Bus layer gets swapped for an `ashpd` helper.
 
+## Windows and design (UI redesign)
+
+- **One main window** with two views: **Library** (Ctrl 1) and **Editor** (Ctrl 2), plus a library tray under the editor (Ctrl T collapses it). Every way of opening a capture lands in the Editor view; switching captures autosaves the current one first. Recordings still open their own review window.
+- **Tray window** (`magpie --tray`, or a left click on the Windows tray icon): a keyboard-first command list. Typing filters commands and searches the library, OCR text included. A hotkey that failed to register shows *Not bound*; Enter on it opens Settings at that hotkey with the reason and a Fix action.
+- **Settings** (`magpie --settings`, Ctrl ,) is its own window: General, Capture, Hotkeys, Storage, Text recognition, Recording, Privacy.
+- **Custom title bar** on every window (`frame: false`). On Windows the caption buttons stay native via `titleBarOverlay`, so Snap Layouts keep working; on Linux Magpie draws them.
+- **Design tokens** live on `:root` in `src/renderer/shared/base.css`; components never hard-code a hex. Inter and JetBrains Mono are bundled as woff2 (OFL, licenses beside them); nothing loads from the web, and Settings → Privacy counts any outbound request since launch.
+- **Arrow heads** (filled, open, both ends, curved) are stored as an optional `data.head` on arrow annotations; older files read as filled.
+- **Icon:** the m-in-crop-corners mark, drawn in `scripts/make-icons.mjs` (`npm run icons -w magpie`): 32-grid app icon, 16 px pixel-fit tray icon, and a white symbolic icon for the GNOME top bar.
+
 ## Library (Phase 2)
 
-Open it from the tray (**Library…**), from the home window, or with `magpie --library`.
+The library is the Library view of the main window (**Ctrl 1**). Open it from the tray command list, the tray menu, or with `magpie --library`.
 
 - **Files are the source of truth.** Title and tags are stored in each `.magpie` manifest. `library.sqlite` in the app's data folder is a rebuildable cache, so deleting it loses nothing.
 - **Index:** `node:sqlite` (bundled with Electron 45's Node 24, so no native module or `@electron/rebuild`). It has `captures`, `tags`, `capture_tags` and an FTS5 table over title, file name, text annotations, tags and OCR text. OCR text is reserved for Phase 4: `setOcrText` makes it searchable and it survives re-indexing.
@@ -76,11 +88,11 @@ Open it from the tray (**Library…**), from the home window, or with `magpie --
 - **Search:** each word is matched as a prefix, and all words must match. Tags in the sidebar filter with AND, and there's also an "Untagged" view.
 - **Edits:** renaming and tagging rewrite the manifest under a per-file lock. Editor saves re-read title and tags from disk, so the two never clobber each other. **Move to Trash** uses the system trash, after a confirmation.
 - **Thumbnails** are served from the index over `magpie-thumb://`.
-- **Keys:** Ctrl+F search, Ctrl+A select all, ←/→ move, Enter open, Delete trash, Esc clear. Ctrl/Shift-click selects several.
+- **Keys:** Ctrl F search, Ctrl A select all, arrow keys move (Up/Down by row), Enter opens in the Editor view, Delete trash, Esc clear. Ctrl/Shift-click selects several.
 
 ## Scrolling capture (Phase 3)
 
-Start it from the tray (**Scrolling Capture**), the home window, `magpie --capture=scroll`, or **Ctrl+Shift+PrintScreen**.
+Start it from the tray (**Scrolling Capture**), the tray command list, `magpie --capture=scroll`, or **Ctrl+Shift+PrintScreen**.
 
 1. **Choose a screen.** On Wayland this is one ScreenCast portal dialog: Magpie hands Chromium a synthetic source, so it never calls `getSources()` first, which would cause a second dialog (§12). On Windows and X11 it uses the monitor under the cursor, with no dialog.
 2. **Drag around the area that scrolls** on a frozen frame. Enter alone uses the whole screen.
@@ -104,14 +116,14 @@ Limitations: only downward scrolling is stitched. On Wayland the portal may ask 
   - **Grab text** (G in the editor): drag around text, or click once for the whole image. It reads the original capture, not the annotations, and copies the result.
   - **Library search:** a hidden OCR window reads each capture in the background, newest first. The text goes into the index (it's also shown in the details panel) and is searchable straight away. Turn it off in Settings with "Read text in captures…".
 - **Stamps** (M): six built-in badges (check, cross, warning, info, question, star), plus your own stamps. Add them with "Add image as stamp…" or **Save as stamp** on a pasted image. They're stored in `<userData>/stamps`.
-- **Paste** (Ctrl+V): drops any clipboard image in as an image annotation. Its pixels are embedded in the `.magpie` under `assets/`, and unused assets are dropped on save.
+- **Paste** (Ctrl V): drops any clipboard image in as an image annotation. Its pixels are embedded in the `.magpie` under `assets/`, and unused assets are dropped on save.
 - **Style presets:** a "Presets" row in the properties panel for every tool. Save the current style under a name and click a preset to apply it.
 - **Templates:** the Templates menu saves the current annotations, positioned relative to the image size, and applies them to any capture as one undo step. Image annotations aren't included.
-- **Capture presets** (Settings → Capture presets): a mode, a 0–30 s delay, auto-tags, copy to clipboard, open the editor or save quietly to the library, and an optional hotkey. Run them from the tray **Presets** menu, the home window, or `magpie --preset=<name>`.
+- **Capture presets** (Settings → Capture presets): a mode, a 0–30 s delay, auto-tags, copy to clipboard, open the editor or save quietly to the library, and an optional hotkey. Run them from the tray **Presets** menu, the tray command list, or `magpie --preset=<name>`.
 
 ## Video (Phase 5)
 
-Start and stop recording from the tray (**Record Video**), the home window, `magpie --capture=video`, or **Ctrl+Alt+PrintScreen**.
+Start and stop recording from the tray (**Record Video**), the tray command list, `magpie --capture=video`, or **Ctrl+Alt+PrintScreen**.
 
 - **Capture** uses `getDisplayMedia` through the same handler as scrolling capture. On Wayland you get one portal dialog; on Windows and X11 it records the monitor under the cursor. You can add the **microphone** (Settings) and, on Windows, **system audio** (loopback). When both are on, they're mixed into one track.
 - **Recording:** MediaRecorder (VP9 + Opus) writes 1-second chunks straight to `….webm.part` on disk, so long recordings never sit in memory. A small panel shows the timer, Pause/Resume, Stop and Discard; on Windows it's kept out of the recording.

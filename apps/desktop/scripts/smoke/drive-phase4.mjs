@@ -45,9 +45,9 @@ const btn = (c, text) => c.eval(`(() => { const b = [...document.querySelectorAl
 const projectFiles = () => { const out = []; const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : f.endsWith('.magpie') && out.push(p); } }; walk(root); return out; };
 
 try {
-  const lib = new Cdp((await waitTarget((t) => t.url.includes('/library/'))).webSocketDebuggerUrl);
+  const lib = new Cdp((await waitTarget((t) => t.url.includes('/app/'))).webSocketDebuggerUrl);
   await lib.send('Runtime.enable'); await lib.send('Page.enable');
-  await until(() => lib.eval(`!!document.querySelector('.search')`), 15000);
+  await until(() => lib.eval(`!!document.querySelector('.lib-toolbar .search input')`), 15000);
 
   // Render a real text image in the app (system fonts), wrap it as a .magpie in the library folder.
   const dataUrl = await lib.eval(`(() => { const c = document.createElement('canvas'); c.width = 900; c.height = 260; const g = c.getContext('2d');
@@ -61,12 +61,12 @@ try {
   writeFileSync(textFile, zipSync({ 'manifest.json': strToU8(JSON.stringify(manifest)), 'original.png': [new Uint8Array(png), { level: 0 }], 'annotations.json': strToU8(JSON.stringify({ version: 1, crop: null, annotations: [] })) }));
 
   // 1. Background OCR makes it searchable.
-  await lib.eval(`document.querySelector('.search').focus()`);
+  await lib.eval(`document.querySelector('.lib-toolbar .search input').focus()`);
   await lib.type('overdue');
-  const found = await until(() => lib.eval(`document.querySelectorAll('.card').length === 1`), 120000);
+  const found = await until(() => lib.eval(`document.querySelectorAll('.library .card').length === 1`), 120000);
   check('background OCR makes text searchable ("overdue")', !!found, log.join('').split('\n').filter((l) => /\[ocr\]|ocr/i.test(l)).slice(-3).join(' | '));
-  await lib.eval(`document.querySelector('.card')?.click()`);
-  const ocrShown = await until(() => lib.eval(`/Invoice/.test(document.querySelector('.ocr pre')?.textContent ?? '')`));
+  await lib.eval(`document.querySelector('.library .card')?.click()`);
+  const ocrShown = await until(() => lib.eval(`/chars/.test(document.querySelector('.lib-inspector .info .link')?.textContent ?? '')`));
   check('library details show the text found', !!ocrShown);
   await lib.shot(join(dir, 'P1-library-ocr.png'));
 
@@ -77,14 +77,13 @@ try {
   await sleep(1500);
   const newest = projectFiles().find((p) => p !== textFile);
   const m = newest ? JSON.parse(strFromU8(unzipSync(readFileSync(newest))['manifest.json'])) : {};
-  const editors = (await targets()).filter((t) => t.url.includes('/editor/')).length;
+  const editors = await lib.eval(`document.querySelector('.editor').hidden ? 0 : 1`);
   check('capture preset saves quietly with its tags', !!added && editors === 0 && (m.tags ?? []).includes('auto'), `editors=${editors} tags=${JSON.stringify(m.tags)}`);
 
   // 3. Editor: Grab text.
-  await lib.eval(`[...document.querySelectorAll('.card')].forEach(c => c.title.endsWith('text-sample.magpie') && c.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))`);
-  const ed = new Cdp((await waitTarget((t) => t.url.includes('/editor/'))).webSocketDebuggerUrl);
-  await ed.send('Runtime.enable'); await ed.send('Page.enable');
-  await until(() => ed.eval(`!!document.querySelector('.canvas-wrap canvas')`));
+  await lib.eval(`[...document.querySelectorAll('.library .card')].forEach(c => c.title === 'Text sample' && c.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))`);
+  const ed = lib;
+  await until(() => ed.eval(`!document.querySelector('.editor').hidden && !!document.querySelector('.canvas-wrap canvas')`));
   await sleep(500);
   const box = await ed.eval(`(() => { const r = document.querySelector('.canvas-wrap').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height}; })()`);
   await ed.key('g', 'KeyG', 71, 0, 'g');
@@ -95,7 +94,7 @@ try {
   await btn(ed, 'Close');
 
   // 4. Stamp tool.
-  await ed.key('m', 'KeyM', 77, 0, 'm');
+  await ed.key('s', 'KeyS', 83, 0, 's');
   await ed.click(box.x + box.w * 0.85, box.y + box.h * 0.3);
   await sleep(300);
 
@@ -120,20 +119,20 @@ try {
   await until(() => ed.eval(`!!document.querySelector('#prompt-input')`));
   await ed.type('Thick red');
   await ed.key('Enter', 'Enter', 13, 0, '\r');
-  const chip = await until(() => ed.eval(`[...document.querySelectorAll('.preset-chip')].some(c => c.textContent.includes('Thick red'))`));
+  const chip = await until(() => ed.eval(`[...document.querySelectorAll('.preset-row')].some(c => c.textContent.includes('Thick red'))`));
   check('style preset saved and listed', !!chip);
   await ed.shot(join(dir, 'P3-editor-props.png'));
 
   // 7. Templates: save current annotations, apply → doubles them.
   await btn(ed, 'Templates');
-  await btn(ed, 'Save annotations as template');
+  await btn(ed, 'Save markup as template');
   await until(() => ed.eval(`!!document.querySelector('#prompt-input')`));
   await ed.type('Review kit');
   await ed.key('Enter', 'Enter', 13, 0, '\r');
   await sleep(300);
   await btn(ed, 'Templates');
   await sleep(200);
-  await ed.eval(`[...document.querySelectorAll('.menu-item')].find(b => b.textContent.startsWith('Review kit'))?.click()`);
+  await ed.eval(`[...document.querySelectorAll('.popmenu .item')].find(b => b.textContent.startsWith('Review kit'))?.click()`);
   await sleep(300);
 
   // 8. Save and inspect the file.
@@ -147,7 +146,7 @@ try {
   check('file has stamp, image (+template copy) and embedded asset', types === 'image,stamp,stamp' && assetEntries.length === 1, `types=${types} assets=${assetEntries.join(',')}`);
   await ed.shot(join(dir, 'P4-editor-final.png'));
 
-  const errs = [...lib.errors(), ...ed.errors()];
+  const errs = lib.errors();
   check('no console errors', errs.length === 0, errs.join(' | '));
 } catch (err) {
   results.push('ERROR ' + err.stack);

@@ -5,7 +5,7 @@
 import { create } from 'zustand';
 import { renumberSteps, type Annotation, type AnnotationType, type BuiltinStamp, type Rect, type Style } from '@magpie/format';
 import type { CustomStamp } from '../../shared/ipc';
-import { DEFAULT_BLUR, DEFAULT_STYLES, type BlurPrefs, type Tool } from './tools';
+import { DEFAULT_BLUR, DEFAULT_STYLES, PALETTE, type ArrowHead, type BlurPrefs, type Tool } from './tools';
 
 const HISTORY_CAP = 200;
 const PREFS_KEY = 'magpie.editor.prefs.v1';
@@ -21,12 +21,15 @@ interface Prefs {
   styles: Record<AnnotationType, Style>;
   blur: BlurPrefs;
   stamp?: StampChoice;
+  arrowHead?: ArrowHead;
+  /** The user's annotation colors (starts as PALETTE). */
+  palette?: string[];
 }
 
 function loadPrefs(): Prefs {
   try {
     const raw = JSON.parse(localStorage.getItem(PREFS_KEY) ?? 'null') as Partial<Prefs> | null;
-    if (raw) return { styles: { ...DEFAULT_STYLES, ...raw.styles }, blur: { ...DEFAULT_BLUR, ...raw.blur }, stamp: raw.stamp };
+    if (raw) return { styles: { ...DEFAULT_STYLES, ...raw.styles }, blur: { ...DEFAULT_BLUR, ...raw.blur }, stamp: raw.stamp, arrowHead: raw.arrowHead, palette: raw.palette };
   } catch {
     /* storage unavailable */
   }
@@ -80,6 +83,10 @@ export interface EditorState extends Snapshot {
   setStamp(choice: StampChoice): void;
   customStamps: CustomStamp[];
   setCustomStamps(list: CustomStamp[]): void;
+  arrowHead: ArrowHead;
+  setArrowHead(h: ArrowHead): void;
+  palette: string[];
+  setPalette(p: string[]): void;
   /** Add several annotations as one undo step (templates). */
   addMany(list: Annotation[]): void;
 }
@@ -98,7 +105,22 @@ export const useEditor = create<EditorState>()((set, get) => {
     set({ ...base, revision: get().revision + 1 });
   };
 
+  const persist = (patch: Partial<Prefs>) => {
+    const st = get();
+    savePrefs({ styles: st.styles, blur: st.blur, stamp: st.stamp, arrowHead: st.arrowHead, palette: st.palette, ...patch });
+  };
+
   return {
+    arrowHead: prefs.arrowHead ?? 'filled',
+    setArrowHead: (arrowHead) => {
+      set({ arrowHead });
+      persist({ arrowHead });
+    },
+    palette: prefs.palette?.length ? prefs.palette : [...PALETTE],
+    setPalette: (palette) => {
+      set({ palette });
+      persist({ palette });
+    },
     annotations: [],
     crop: null,
     tool: 'arrow',
@@ -117,14 +139,15 @@ export const useEditor = create<EditorState>()((set, get) => {
     stamp: prefs.stamp ?? { kind: 'builtin', name: 'check' },
     setStamp: (stamp) => {
       set({ stamp });
-      savePrefs({ styles: get().styles, blur: get().blur, stamp });
+      persist({ stamp });
     },
     customStamps: [],
     setCustomStamps: (customStamps) => set({ customStamps }),
     addMany: (list) => {
       if (list.length) commit({ annotations: renumberSteps([...get().annotations, ...list]) }, true);
     },
-    setTool: (tool) => set({ tool, editingTextId: null }),
+    // Picking a drawing tool drops the selection, so the inspector shows that tool.
+    setTool: (tool) => set({ tool, editingTextId: null, selectedId: tool === 'select' || tool === get().tool ? get().selectedId : null }),
     select: (selectedId) => set({ selectedId }),
     setEditingText: (editingTextId) => set({ editingTextId }),
 
@@ -187,12 +210,12 @@ export const useEditor = create<EditorState>()((set, get) => {
     setToolStyle: (type, patch) => {
       const styles = { ...get().styles, [type]: { ...get().styles[type], ...patch } };
       set({ styles });
-      savePrefs({ styles, blur: get().blur, stamp: get().stamp });
+      persist({ styles });
     },
     setBlurPrefs: (patch) => {
       const blur = { ...get().blur, ...patch };
       set({ blur });
-      savePrefs({ styles: get().styles, blur, stamp: get().stamp });
+      persist({ blur });
     },
   };
 });

@@ -26,9 +26,9 @@ export default defineConfig({
       rollupOptions: {
         input: {
           overlay: resolve(__dirname, 'src/renderer/overlay/index.html'),
-          editor: resolve(__dirname, 'src/renderer/editor/index.html'),
-          home: resolve(__dirname, 'src/renderer/home/index.html'),
-          library: resolve(__dirname, 'src/renderer/library/index.html'),
+          app: resolve(__dirname, 'src/renderer/app/index.html'),
+          tray: resolve(__dirname, 'src/renderer/tray/index.html'),
+          settings: resolve(__dirname, 'src/renderer/settings/index.html'),
           scroll: resolve(__dirname, 'src/renderer/scroll/index.html'),
           ocr: resolve(__dirname, 'src/renderer/ocr/index.html'),
           record: resolve(__dirname, 'src/renderer/record/index.html'),

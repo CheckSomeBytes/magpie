@@ -58,51 +58,51 @@ class Cdp {
   errors() { return this.events.filter((e) => e.method === 'Runtime.exceptionThrown' || (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error')).map((e) => JSON.stringify(e.params.exceptionDetails?.exception?.description ?? e.params.args?.map((a) => a.value ?? a.description)).slice(0, 300)); }
 }
 const manifestOf = (p) => JSON.parse(strFromU8(unzipSync(readFileSync(p))['manifest.json']));
-const cards = (c) => c.eval(`document.querySelectorAll('.card').length`);
+const cards = (c) => c.eval(`document.querySelectorAll('.library .card').length`);
 
 try {
-  const lib = new Cdp((await waitTarget((t) => t.url.includes('/library/'))).webSocketDebuggerUrl);
+  const lib = new Cdp((await waitTarget((t) => t.url.includes('/app/'))).webSocketDebuggerUrl);
   await lib.send('Runtime.enable'); await lib.send('Page.enable');
   const n0 = await until(async () => (await cards(lib)) === 5 && 5, 10000);
   check('initial scan indexes all 5 files', n0 === 5, `cards=${await cards(lib)}`);
-  const thumbsOk = await until(() => lib.eval(`[...document.querySelectorAll('.card img')].every(i => i.complete && i.naturalWidth > 0) && document.querySelectorAll('.card img').length`), 6000);
+  const thumbsOk = await until(() => lib.eval(`[...document.querySelectorAll('.library .card img')].every(i => i.complete && i.naturalWidth > 0) && document.querySelectorAll('.library .card img').length`), 6000);
   check('thumbnails load over magpie-thumb://', thumbsOk === 5, String(thumbsOk));
-  const days = await lib.eval(`[...document.querySelectorAll('.day')].map(e => e.textContent)`);
+  const days = await lib.eval(`[...document.querySelectorAll('.group-head')].map(e => e.firstChild.textContent.trim())`);
   check('grouped by day', days[0] === 'Today' && days[1] === 'Yesterday', days.join(' | '));
   await lib.shot(join(dir, 'L1-library.png'));
 
   // Search
-  await lib.eval(`document.querySelector('.search').focus()`);
+  await lib.eval(`document.querySelector('.lib-toolbar .search input').focus()`);
   await lib.type('grafa');
   const s1 = await until(async () => { const n = await cards(lib); return n === 1 ? n : null; });
   check('search narrows to prefix match', s1 === 1, `cards=${await cards(lib)}`);
-  await lib.eval(`(() => { const i = document.querySelector('.search'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await lib.eval(`(() => { const i = document.querySelector('.lib-toolbar .search input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await until(async () => (await cards(lib)) === 5);
 
   // Tag filter (sidebar): web → 2
-  await lib.eval(`[...document.querySelectorAll('.side-item.tag')].find(b => b.textContent.includes('web')).click()`);
+  await lib.eval(`[...document.querySelectorAll('.side-list.tags .side-row')].find(b => b.textContent.includes('web')).click()`);
   const t1 = await until(async () => { const n = await cards(lib); return n === 2 ? n : null; });
   check('tag filter', t1 === 2, `cards=${await cards(lib)}`);
-  await lib.eval(`[...document.querySelectorAll('.side-item')].find(b => b.textContent.startsWith('All captures')).click()`);
+  await lib.eval(`[...document.querySelectorAll('.side-row')].find(b => b.textContent.startsWith('All captures')).click()`);
   await until(async () => (await cards(lib)) === 5);
 
   // Select untitled capture "c", add a tag and a title → written into the file
   const cPath = join(root, '2026/11/c.magpie');
-  await lib.eval(`document.querySelector('.card[title$="c.magpie"]').click()`);
+  await lib.eval(`document.querySelector('.library .card[title="c"]').click()`);
   await sleep(300);
-  await lib.eval(`document.querySelector('.tag-editor input').focus()`);
+  await lib.eval(`document.querySelector('.lib-inspector .badge.add').click()`);
   await lib.type('triage');
   await lib.key('Enter', 'Enter', 13);
   const tagged = await until(() => (manifestOf(cPath).tags ?? []).includes('triage'));
   check('adding a tag writes the .magpie manifest', !!tagged, JSON.stringify(manifestOf(cPath).tags));
-  await lib.eval(`document.querySelector('#title').focus()`);
+  await lib.eval(`(() => { const i = document.querySelector('.lib-inspector .title-input'); i.focus(); i.select(); })()`);
   await lib.type('Staging deploy error');
   await lib.key('Enter', 'Enter', 13);
   const titled = await until(() => manifestOf(cPath).title === 'Staging deploy error');
   check('renaming writes the manifest title', !!titled, String(manifestOf(cPath).title));
-  const sideTag = await until(() => lib.eval(`[...document.querySelectorAll('.side-item.tag')].some(b => b.textContent.includes('triage'))`));
+  const sideTag = await until(() => lib.eval(`[...document.querySelectorAll('.side-list.tags .side-row')].some(b => b.textContent.includes('triage'))`));
   check('sidebar picks up the new tag', !!sideTag);
-  const cardTitle = await until(() => lib.eval(`document.querySelector('.card[title$="c.magpie"] .card-title')?.textContent === 'Staging deploy error'`));
+  const cardTitle = await until(() => lib.eval(`[...document.querySelectorAll('.library .card .card-title')].some(e => e.textContent === 'Staging deploy error')`));
   check('card shows the new title', !!cardTitle);
   await lib.shot(join(dir, 'L2-library-edited.png'));
 
@@ -113,21 +113,25 @@ try {
 
   // New capture via CLI → appears automatically
   run(['--capture=full']);
-  const edT = await waitTarget((t) => t.url.includes('/editor/'));
   const afterCap = await until(async () => { const n = await cards(lib); return n === 5 ? n : null; }, 10000);
   check('a new capture shows up in the library', afterCap === 5, `cards=${await cards(lib)}`);
 
   // Editor save must not clobber library tags: tag the new capture, then edit + save in the editor.
-  const ed = new Cdp(edT.webSocketDebuggerUrl);
-  await ed.send('Runtime.enable'); await ed.send('Page.enable');
+  const ed = lib;
+  await until(() => ed.eval(`!document.querySelector('.editor').hidden && !!document.querySelector('.canvas-wrap canvas')`), 10000);
   await sleep(1500);
-  const newest = await lib.eval(`document.querySelector('.card').getAttribute('title')`);
-  await lib.eval(`document.querySelector('.card').click()`);
+  const newest = await lib.eval(`document.querySelector('.editor .statusbar .path').title`);
+  const newestId = await lib.eval(`window.magpie.libraryItemByPath(${JSON.stringify(newest)}).then(i => i.id)`);
+  await lib.key('1', 'Digit1', 49, 2);
   await sleep(300);
-  await lib.eval(`document.querySelector('.tag-editor input').focus()`);
+  await lib.eval(`document.querySelector('.library .card[data-id="${newestId}"]').click()`);
+  await sleep(300);
+  await lib.eval(`document.querySelector('.lib-inspector .badge.add').click()`);
   await lib.type('fresh');
   await lib.key('Enter', 'Enter', 13);
   await until(() => (manifestOf(newest).tags ?? []).includes('fresh'));
+  await lib.key('2', 'Digit2', 50, 2);
+  await sleep(400);
   const box = await ed.eval(`(() => { const r = document.querySelector('.canvas-wrap').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height}; })()`);
   await ed.key('r', 'KeyR', 82);
   await ed.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x + 30, y: box.y + 30, button: 'left', buttons: 1, clickCount: 1 });
@@ -138,8 +142,10 @@ try {
   const m = manifestOf(newest);
   const docN = JSON.parse(strFromU8(unzipSync(readFileSync(newest))['annotations.json'])).annotations.length;
   check('editor save keeps library tags', (m.tags ?? []).includes('fresh') && docN === 1, `tags=${JSON.stringify(m.tags)} annotations=${docN}`);
-  const annCount = await until(() => lib.eval(`document.querySelector('.info') && [...document.querySelectorAll('.info dd')][3]?.textContent === '1'`));
+  const annCount = await until(() => lib.eval(`document.querySelector('.info') && [...document.querySelectorAll('.lib-inspector .info dd')][3]?.textContent === '1 items'`));
   check('library re-indexes after an editor save', !!annCount);
+  await lib.key('1', 'Digit1', 49, 2);
+  await sleep(500);
   await lib.shot(join(dir, 'L3-library-final.png'));
 
   const errs = lib.errors();

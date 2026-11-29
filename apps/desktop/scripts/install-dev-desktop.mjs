@@ -19,11 +19,17 @@ const APP_ID = 'works.telesto.Magpie';
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local/share');
 const desktopFile = join(dataHome, 'applications', `${APP_ID}.desktop`);
-const iconFile = join(dataHome, 'icons/hicolor/512x512/apps', `${APP_ID}.png`);
+const hicolor = join(dataHome, 'icons/hicolor');
+// [source in resources/icons, installed path under hicolor]
+const iconFiles = [
+  ...[16, 24, 32, 48, 64, 128, 256, 512].map((s) => [`${s}x${s}.png`, `${s}x${s}/apps/${APP_ID}.png`]),
+  ['magpie.svg', `scalable/apps/${APP_ID}.svg`],
+  ['magpie-symbolic.svg', `symbolic/apps/${APP_ID}-symbolic.svg`],
+];
 
 if (process.argv.includes('--remove')) {
   rmSync(desktopFile, { force: true });
-  rmSync(iconFile, { force: true });
+  for (const [, dest] of iconFiles) rmSync(join(hicolor, dest), { force: true });
   console.log('Removed', desktopFile);
   process.exit(0);
 }
@@ -67,10 +73,16 @@ writeFileSync(
   ].join('\n'),
 );
 
-const icon = join(appDir, 'resources/icons/512x512.png');
-if (existsSync(icon)) {
-  mkdirSync(dirname(iconFile), { recursive: true });
-  copyFileSync(icon, iconFile);
+for (const [src, dest] of iconFiles) {
+  const from = join(appDir, 'resources/icons', src);
+  if (!existsSync(from)) continue;
+  mkdirSync(dirname(join(hicolor, dest)), { recursive: true });
+  copyFileSync(from, join(hicolor, dest));
+}
+try {
+  execFileSync('gtk-update-icon-cache', ['-f', '-t', hicolor], { stdio: 'ignore' });
+} catch {
+  /* optional */
 }
 try {
   execFileSync('update-desktop-database', [join(dataHome, 'applications')], { stdio: 'ignore' });

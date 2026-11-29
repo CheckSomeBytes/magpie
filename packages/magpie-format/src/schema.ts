@@ -42,6 +42,8 @@ export interface Manifest {
   title?: string;
   /** Library tags (Phase 2). Stored in the file so the SQLite index is a rebuildable cache. */
   tags?: string[];
+  /** The window or app the capture came from, when the platform tells us. */
+  sourceApp?: string;
 }
 
 export interface Style {
@@ -64,7 +66,7 @@ interface Base<T extends string, D> {
 }
 
 /** Two-point shapes. `points` are relative to (x, y). */
-export type ArrowAnnotation = Base<'arrow', { points: [number, number, number, number] }>;
+export type ArrowAnnotation = Base<'arrow', { points: [number, number, number, number]; head?: 'filled' | 'open' | 'both' | 'curved' }>;
 export type LineAnnotation = Base<'line', { points: [number, number, number, number] }>;
 export type RectAnnotation = Base<'rect', { width: number; height: number; cornerRadius?: number }>;
 export type EllipseAnnotation = Base<'ellipse', { radiusX: number; radiusY: number }>;

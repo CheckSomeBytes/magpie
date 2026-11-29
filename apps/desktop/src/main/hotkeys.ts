@@ -22,14 +22,26 @@ export function registerHotkeys(
     } catch (err) {
       console.warn(`[hotkeys] ${accelerator} rejected`, err);
     }
-    if (!ok) console.warn(`[hotkeys] could not register ${accelerator} for ${mode} (taken by another app or denied by the portal)`);
-    return { mode, accelerator, ok };
+    if (ok) return { mode, accelerator, ok };
+    console.warn(`[hotkeys] could not register ${accelerator} for ${mode} (taken by another app or denied by the portal)`);
+    return { mode, accelerator, ok, ...whyNotBound(accelerator) };
   };
   status = [
     ...(Object.keys(s.hotkeys) as CaptureMode[]).map((mode) => bind(mode, s.hotkeys[mode], () => onCapture(mode))),
     ...s.capturePresets.filter((p) => p.hotkey).map((p) => bind(`preset:${p.id}`, p.hotkey, () => onPreset(p.id))),
   ];
   return status;
+}
+
+/** Best guess at who holds a key, in a few words, and what Fix should do. */
+function whyNotBound(accelerator: string): Pick<HotkeyStatus, 'reason' | 'fix'> {
+  const prtsc = /(^|\+)PrintScreen$/i.test(accelerator);
+  if (process.platform === 'win32' && prtsc && accelerator.toLowerCase() === 'printscreen') {
+    return { reason: 'Held by Snipping Tool', fix: 'snipping-tool' };
+  }
+  if (process.platform === 'linux' && prtsc) return { reason: 'GNOME also uses Print', fix: 'gnome-shortcuts' };
+  if (process.platform === 'linux') return { reason: 'Declined or taken by another app', fix: 'rebind' };
+  return { reason: 'Taken by another app', fix: 'rebind' };
 }
 
 export function hotkeyStatus(): HotkeyStatus[] {

@@ -71,10 +71,10 @@ try {
   const scErr = sc.errors();
   check('no scroll-window console errors', scErr.length === 0, scErr.join(' | '));
   await sc.eval(`[...document.querySelectorAll('.review-side button')].find(b => b.textContent === 'Open in editor').click()`);
-  const edT = await waitTarget((t) => t.url.includes('/editor/'));
+  const edT = await waitTarget((t) => t.url.includes('/app/'));
   const ed = new Cdp(edT.webSocketDebuggerUrl); await ed.send('Runtime.enable'); await ed.send('Page.enable');
-  const size = await until(() => ed.eval(`document.querySelector('.statusbar span')?.textContent`));
-  check('editor opens the stitched capture', /900 × 3000 px/.test(size ?? ''), size);
+  const size = await until(async () => { const t = await ed.eval(`document.querySelector('.editor .statusbar span')?.textContent`); return /900×3000 px/.test(t ?? '') ? t : null; });
+  check('editor opens the stitched capture', /900×3000 px/.test(size ?? ''), size);
 
   // Pixel check against the source page.
   const files = []; const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : f.endsWith('.magpie') && files.push(p); } }; walk(root);

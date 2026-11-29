@@ -7,6 +7,7 @@ import type { AddStatus, Seam } from '@magpie/stitcher';
 import type { Rect } from '@magpie/format';
 import { rectFromPoints } from '../../shared/geometry';
 import { api } from '../shared/api';
+import { Keycaps } from '../shared/ui';
 import { fakeScrollStream, type FakeScroll } from './fakeStream';
 import type { FromWorker, ToWorker } from './stitch.worker';
 
@@ -196,7 +197,7 @@ export function Scroll() {
           <div className={`hint ${status?.status === 'gap' ? 'warn' : ''}`}>{status ? HINTS[status.status] : HINTS.first}</div>
           <div className="row">
             <button className="primary" disabled={phase !== 'recording'} onClick={() => void finish()}>
-              Finish{stopHotkey ? ` (${stopHotkey})` : ''}
+              Finish{stopHotkey ? <Keycaps accelerator={stopHotkey} /> : null}
             </button>
             <button onClick={cancel}>Cancel</button>
           </div>

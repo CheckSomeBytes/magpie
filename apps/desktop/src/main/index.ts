@@ -12,9 +12,10 @@ import { closeLibrary, initLibrary } from './library/service';
 import { registerAssetProtocol, registerMediaProtocol, registerPrivilegedSchemes } from './protocols';
 import { settings } from './settings';
 import { createTray } from './tray';
-import { markQuitting } from './windows/editor';
-import { showHome } from './windows/home';
-import { showLibrary } from './windows/library';
+import { watchNetwork } from './network';
+import { markQuitting, showMain } from './windows/main';
+import { showSettings } from './windows/settings';
+import { showTrayWindow } from './windows/tray';
 
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 registerPrivilegedSchemes(); // must run before 'ready'
@@ -26,7 +27,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', (_e, argv) => {
     const cmd = parseCli(argv);
-    if (!handleCli(cmd)) showHome();
+    if (!handleCli(cmd)) showMain();
   });
 
   app.on('before-quit', () => markQuitting());
@@ -58,7 +59,15 @@ function handleCli(cmd: CliCommand): boolean {
     acted = true;
   }
   if (cmd.library) {
-    showLibrary();
+    showMain('library');
+    acted = true;
+  }
+  if (cmd.tray) {
+    showTrayWindow();
+    acted = true;
+  }
+  if (cmd.settings) {
+    showSettings();
     acted = true;
   }
   return acted;
@@ -75,6 +84,7 @@ async function start(): Promise<void> {
     return;
   }
 
+  watchNetwork();
   setupIpc();
   setupDisplayMedia();
   registerAssetProtocol();
@@ -86,7 +96,7 @@ async function start(): Promise<void> {
   const hotkeys = registerHotkeys(settings.get(), (mode) => void runCapture(mode), runPreset);
 
   const acted = handleCli(cmd);
-  if (!acted && !process.argv.includes('--hidden')) showHome();
+  if (!acted && !process.argv.includes('--hidden')) showMain('library');
 
   if (process.platform === 'linux') void firstRunChecks(hotkeys);
 }

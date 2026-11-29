@@ -1,11 +1,20 @@
+/**
+ * The Editor view of the main window: tool rail, canvas toolbar, canvas,
+ * inspector, the library tray along the bottom and a status bar. It switches
+ * between captures in place; switching (or closing) flushes the autosave first.
+ */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AnnotationType, Rect } from '@magpie/format';
 import type { EditorInit } from '../../shared/ipc';
+import { useApp } from '../app/state';
 import { api, loadImage, pngUrl } from '../shared/api';
 import { recognizeText } from '../shared/ocr';
+import { Badge, Icon, Keycaps, LocalBadge, PopMenu, errText, fmtTime, shortPath } from '../shared/ui';
 import { CanvasView, type CanvasHandle } from './CanvasView';
 import { PromptContext, PromptDialog, TextResultDialog, type Ask, type PromptRequest } from './Dialogs';
-import { deleteTemplate, instantiateTemplate, saveTemplate, useTemplates } from './presets';
+import { flattenProject } from './flatten';
+import { LibraryTray } from './LibraryTray';
+import { deleteTemplate, instantiateTemplate, saveTemplate, useStylePresets, useTemplates } from './presets';
 import { Properties } from './Properties';
 import { newId, useEditor } from './store';
 import { TOOLS, type Tool } from './tools';
@@ -15,19 +24,23 @@ const ZOOMS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8];
 
 type Zoom = number | 'fit';
 
-export function Editor() {
+export function Editor({ active }: { active: boolean }) {
   const [init, setInit] = useState<EditorInit | null>(null);
   const [bg, setBg] = useState<HTMLImageElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [box, setBox] = useState({ w: 800, h: 600 });
-  const [status, setStatus] = useState<string>('');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [home, setHome] = useState('');
   const canvas = useRef<CanvasHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const savedRevision = useRef(0);
   const saveTimer = useRef<number | undefined>(undefined);
   const savePromise = useRef<Promise<void>>(Promise.resolve());
+  const pathRef = useRef<string | null>(null);
+  const bgUrl = useRef('');
 
   const tool = useEditor((s) => s.tool);
   const crop = useEditor((s) => s.crop);
@@ -36,6 +49,7 @@ export function Editor() {
   const assets = useEditor((s) => s.assets);
   const hasAnnotations = useEditor((s) => s.annotations.length > 0);
   const templates = useTemplates();
+  const presets = useStylePresets();
   const [assetImages, setAssetImages] = useState<Record<string, HTMLImageElement>>({});
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
   const [ocr, setOcr] = useState<{ busy: boolean; text: string; error: string | null } | null>(null);
@@ -43,28 +57,138 @@ export function Editor() {
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const ed = useEditor.getState;
+  const setDoc = useApp((s) => s.setDoc);
+  const patchDoc = useApp((s) => s.patchDoc);
 
-  // ---- load -------------------------------------------------------------------
+  useEffect(() => void api.appInfo().then((i) => setHome(i.home)), []);
+
+  const flash = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1600);
+  }, []);
+
+  // ---- save -------------------------------------------------------------------
+  const save = useCallback(
+    async (explicit = false) => {
+      const path = pathRef.current;
+      if (!init || !path || path !== init.path) return;
+      canvas.current?.commitText();
+      const rev = ed().revision;
+      const run = savePromise.current.then(async () => {
+        const thumb = await canvas.current?.flatten({ maxWidth: 320, mimeType: 'image/webp', quality: 0.8 });
+        const settings = await api.getSettings();
+        const flattenedPng = explicit && settings.exportPngOnSave ? await canvas.current?.flatten() : null;
+        const doc = { version: 1, crop: ed().crop, annotations: ed().annotations };
+        await api.editorSave({ path, doc, thumbWebp: thumb ?? null, flattenedPng, assets: ed().assets });
+        savedRevision.current = Math.max(savedRevision.current, rev);
+        setSaveError(null);
+        if (pathRef.current === path) patchDoc({ dirty: ed().revision !== savedRevision.current });
+        if (explicit) flash(settings.exportPngOnSave ? 'Saved project and PNG' : 'Saved');
+      });
+      savePromise.current = run.catch((err: unknown) => setSaveError(errText(err)));
+      await savePromise.current;
+    },
+    [init, ed, patchDoc, flash],
+  );
+
   useEffect(() => {
-    let url = '';
+    if (!init) return;
+    patchDoc({ dirty: revision !== savedRevision.current });
+    if (revision === 0 || revision === savedRevision.current) return;
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void save(false), AUTOSAVE_MS);
+  }, [revision, init, save, patchDoc]);
+
+  const flush = useCallback(async () => {
+    window.clearTimeout(saveTimer.current);
+    canvas.current?.commitText();
+    if (pathRef.current && ed().revision !== savedRevision.current) await save(false);
+    else await savePromise.current;
+  }, [save, ed]);
+
+  // ---- load / switch ----------------------------------------------------------------
+  const show = useCallback(
+    async (i: EditorInit | null) => {
+      if (bgUrl.current) URL.revokeObjectURL(bgUrl.current);
+      bgUrl.current = '';
+      if (!i) {
+        pathRef.current = null;
+        ed().load({ annotations: [], crop: null });
+        useEditor.setState({ assets: {} });
+        setInit(null);
+        setBg(null);
+        setDoc(null);
+        return;
+      }
+      const url = pngUrl(i.original);
+      const img = await loadImage(url);
+      bgUrl.current = url;
+      savedRevision.current = 0;
+      pathRef.current = i.path;
+      ed().load({ annotations: i.doc.annotations, crop: i.doc.crop });
+      useEditor.setState({ assets: i.assets ?? {} });
+      setAssetImages({});
+      if (i.startTool) ed().setTool(i.startTool as Tool);
+      else if (ed().tool === 'crop' || ed().tool === 'ocr') ed().setTool('select');
+      setZoom('fit');
+      setInit(i);
+      setBg(img);
+      setError(null);
+      setDoc({ path: i.path, title: i.title, customTitle: i.customTitle, dirty: false });
+    },
+    [ed, setDoc],
+  );
+
+  const openPath = useCallback(
+    async (path: string) => {
+      if (path === pathRef.current) return;
+      try {
+        await flush();
+        setLoading(true);
+        await show(await api.editorLoad(path));
+      } catch (err) {
+        setError(errText(err));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [flush, show],
+  );
+
+  useEffect(() => {
+    useApp.getState().setOpener(openPath);
+    return () => useApp.getState().setOpener(null);
+  }, [openPath]);
+
+  useEffect(() => {
+    let alive = true;
+    void api.listStamps().then((list) => alive && ed().setCustomStamps(list));
     api
       .editorInit()
-      .then(async (i) => {
-        url = pngUrl(i.original);
-        const img = await loadImage(url);
-        ed().load({ annotations: i.doc.annotations, crop: i.doc.crop });
-        useEditor.setState({ assets: i.assets ?? {} });
-        void api.listStamps().then((list) => ed().setCustomStamps(list));
-        if (i.startTool) ed().setTool(i.startTool as Tool);
-        document.title = `${i.path.split(/[\\/]/).pop()} — Magpie`;
-        setInit(i);
-        setBg(img);
-      })
-      .catch((err: Error) => setError(err.message));
+      .then((i) => (alive ? show(i) : undefined))
+      .catch((err) => setError(errText(err)))
+      .finally(() => alive && setLoading(false));
     return () => {
-      if (url) URL.revokeObjectURL(url);
+      alive = false;
     };
-  }, [ed]);
+  }, [ed, show]);
+
+  useEffect(
+    () =>
+      api.onEditorOpen((path, discard) => {
+        if (path) {
+          useApp.getState().setView('editor');
+          void openPath(path);
+        } else if (discard) {
+          window.clearTimeout(saveTimer.current);
+          savedRevision.current = ed().revision;
+          void show(null);
+        }
+      }),
+    [openPath, show, ed],
+  );
+
+  useEffect(() => api.onEditorRequestClose(() => void flush().finally(() => api.editorCloseReady())), [flush]);
 
   // ---- layout / zoom --------------------------------------------------------------
   useLayoutEffect(() => {
@@ -88,68 +212,29 @@ export function Editor() {
     [scale],
   );
 
-  // ---- save / copy / export ---------------------------------------------------
-  const save = useCallback(
-    async (explicit = false) => {
-      if (!init) return;
-      canvas.current?.commitText();
-      const rev = ed().revision;
-      const run = savePromise.current.then(async () => {
-        setStatus('Saving…');
-        const thumb = await canvas.current?.flatten({ maxWidth: 320, mimeType: 'image/webp', quality: 0.8 });
-        const flattenedPng = explicit && init.settings.exportPngOnSave ? await canvas.current?.flatten() : null;
-        const doc = { version: 1, crop: ed().crop, annotations: ed().annotations };
-        await api.editorSave({ doc, thumbWebp: thumb ?? null, flattenedPng, assets: ed().assets });
-        savedRevision.current = Math.max(savedRevision.current, rev);
-        setStatus(`Saved ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`);
-      });
-      savePromise.current = run.catch((err: Error) => setStatus(`Save failed: ${err.message}`));
-      await savePromise.current;
-      if (explicit) flash(init.settings.exportPngOnSave ? 'Saved project and PNG' : 'Saved');
-    },
-    [init, ed],
-  );
-
-  useEffect(() => {
-    if (!init || revision === 0 || revision === savedRevision.current) return;
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void save(false), AUTOSAVE_MS);
-  }, [revision, init, save]);
-
-  const flush = useCallback(async () => {
-    window.clearTimeout(saveTimer.current);
-    canvas.current?.commitText();
-    if (ed().revision !== savedRevision.current) await save(false);
-    else await savePromise.current;
-  }, [save, ed]);
-
-  useEffect(() => api.onEditorRequestClose(() => void flush().finally(() => api.editorCloseReady())), [flush]);
-
-  const flash = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 1600);
-  };
-
+  // ---- copy / export -------------------------------------------------------------------
   const copy = useCallback(async () => {
-    canvas.current?.commitText();
+    if (!canvas.current) return;
+    canvas.current.commitText();
     if (ed().tool === 'crop') ed().setTool('select');
-    const png = await canvas.current!.flatten();
+    const png = await canvas.current.flatten();
     await api.editorCopy(png);
     flash('Copied to clipboard');
-  }, [ed]);
+  }, [ed, flash]);
 
   const copyAndClose = useCallback(async () => {
     await copy();
     await flush();
-    api.editorClose();
+    api.winClose();
   }, [copy, flush]);
 
-  const exportPng = useCallback(async () => {
-    canvas.current?.commitText();
-    const png = await canvas.current!.flatten();
-    const path = await api.editorExportPng(png);
-    if (path) flash('Exported PNG');
-  }, []);
+  const exportImage = useCallback(async () => {
+    if (!canvas.current || !init) return;
+    canvas.current.commitText();
+    const png = await canvas.current.flatten();
+    const path = await api.exportImage(png, init.path);
+    if (path) flash(`Exported ${path.split(/[\\/]/).pop()}`);
+  }, [init, flash]);
 
   // ---- assets: decode embedded images once per id ----------------------------
   useEffect(() => {
@@ -167,8 +252,34 @@ export function Editor() {
   // ---- prompts ----------------------------------------------------------------
   const ask: Ask = useCallback((title, opts = {}) => new Promise((resolve) => setPrompt({ title, ...opts, resolve })), []);
 
-  // ---- paste an image (Ctrl+V) -------------------------------------------------
+  // ---- place an image (paste, or a tray thumbnail dropped on the canvas) ---------
+  const placeImage = useCallback(
+    async (blob: Blob, at?: { x: number; y: number }) => {
+      if (!bg) return;
+      const bmp = await createImageBitmap(blob);
+      const c = document.createElement('canvas');
+      c.width = bmp.width;
+      c.height = bmp.height;
+      c.getContext('2d')!.drawImage(bmp, 0, 0);
+      const png = new Uint8Array(await (await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))).arrayBuffer());
+      const v = ed().crop ?? { x: 0, y: 0, width: bg.naturalWidth, height: bg.naturalHeight };
+      const k = Math.min(1, (v.width * 0.6) / bmp.width, (v.height * 0.6) / bmp.height);
+      const w = bmp.width * k;
+      const h = bmp.height * k;
+      const asset = `paste-${newId().slice(0, 8)}`;
+      ed().addAsset(asset, png);
+      const id = newId();
+      const x = at ? at.x - w / 2 : v.x + (v.width - w) / 2;
+      const y = at ? at.y - h / 2 : v.y + (v.height - h) / 2;
+      ed().add({ id, type: 'image', x, y, rotation: 0, style: { stroke: '#000000', strokeWidth: 0 }, data: { asset, width: w, height: h } });
+      ed().setTool('select');
+      ed().select(id);
+    },
+    [bg, ed],
+  );
+
   useEffect(() => {
+    if (!active) return;
     const onPaste = async (e: ClipboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || !bg) return;
@@ -176,28 +287,26 @@ export function Editor() {
       const file = item?.getAsFile();
       if (!file) return;
       e.preventDefault();
-      // Normalise to PNG (assets are stored as .png).
-      const bmp = await createImageBitmap(file);
-      const c = document.createElement('canvas');
-      c.width = bmp.width;
-      c.height = bmp.height;
-      c.getContext('2d')!.drawImage(bmp, 0, 0);
-      const png = new Uint8Array(await (await new Promise<Blob>((r) => c.toBlob((b) => r(b!), 'image/png'))).arrayBuffer());
-      const view = ed().crop ?? { x: 0, y: 0, width: bg.naturalWidth, height: bg.naturalHeight };
-      const k = Math.min(1, (view.width * 0.6) / bmp.width, (view.height * 0.6) / bmp.height);
-      const w = bmp.width * k;
-      const h = bmp.height * k;
-      const asset = `paste-${newId().slice(0, 8)}`;
-      ed().addAsset(asset, png);
-      const id = newId();
-      ed().add({ id, type: 'image', x: view.x + (view.width - w) / 2, y: view.y + (view.height - h) / 2, rotation: 0, style: { stroke: '#000000', strokeWidth: 0 }, data: { asset, width: w, height: h } });
-      ed().setTool('select');
-      ed().select(id);
+      await placeImage(file);
       flash('Pasted image');
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [bg, ed]);
+  }, [active, bg, placeImage, flash]);
+
+  const onDrop = async (e: React.DragEvent) => {
+    const id = Number(e.dataTransfer.getData('application/x-magpie-capture'));
+    if (!id || !bg) return;
+    e.preventDefault();
+    const project = await api.libraryProject(id);
+    if (!project) return;
+    const png = await flattenProject(project);
+    const wrap = scroller.current?.querySelector('.canvas-wrap')?.getBoundingClientRect();
+    const v = view!;
+    const at = wrap ? { x: v.x + (e.clientX - wrap.left) / scale, y: v.y + (e.clientY - wrap.top) / scale } : undefined;
+    await placeImage(new Blob([png as BlobPart], { type: 'image/png' }), at);
+    flash(`Added ${project.title}`);
+  };
 
   // ---- grab text (OCR) ------------------------------------------------------------
   const grabText = useCallback(
@@ -218,7 +327,7 @@ export function Editor() {
         if (text) await api.copyText(text);
         setOcr({ busy: false, text, error: null });
       } catch (err) {
-        setOcr({ busy: false, text: '', error: (err as Error).message ?? String(err) });
+        setOcr({ busy: false, text: '', error: errText(err) });
       }
     },
     [bg, ed],
@@ -226,20 +335,20 @@ export function Editor() {
 
   // ---- templates ------------------------------------------------------------------
   const saveAsTemplate = async () => {
-    setMenu(false);
     if (!bg) return;
     const name = await ask('Save as template', { label: 'Template name', initial: '' });
     if (!name) return;
     const n = saveTemplate(name, ed().annotations, bg.naturalWidth, bg.naturalHeight);
-    flash(`Saved template "${name}" (${n} annotation${n === 1 ? '' : 's'})`);
+    flash(`Saved template ${name} · ${n} annotation${n === 1 ? '' : 's'}`);
   };
 
   // ---- keyboard -------------------------------------------------------------
   useEffect(() => {
+    if (!active || !init) return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT') return;
-      if (document.querySelector('.modal-backdrop')) return;
+      if (document.querySelector('.modal-backdrop, .popmenu')) return;
       const st = ed();
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
@@ -247,14 +356,12 @@ export function Editor() {
       if (mod) {
         if (k === 'z' && !e.shiftKey) st.undo();
         else if ((k === 'z' && e.shiftKey) || k === 'y') st.redo();
-        else if (k === 'c' && !window.getSelection()?.toString()) void copy();
+        else if (k === 'c' && !e.shiftKey && !window.getSelection()?.toString()) void copy();
         else if (k === 'v') return; // handled by the paste event
-        else if (k === 's' && e.shiftKey) void exportPng();
-        else if (k === 's') void save(true);
+        else if (k === 's' && !e.shiftKey) void save(true);
+        else if (k === 'e' && e.shiftKey) void exportImage();
         else if (k === 'enter') void copyAndClose();
-        else if (k === 'w') api.editorClose();
         else if (k === '0') setZoom('fit');
-        else if (k === '1') setZoom(1);
         else if (k === '=' || k === '+') stepZoom(1);
         else if (k === '-') stepZoom(-1);
         else return;
@@ -284,137 +391,203 @@ export function Editor() {
         e.preventDefault();
         return;
       }
+      // 1 to 9 apply the current tool's presets.
+      if (/^[1-9]$/.test(e.key) && !e.altKey) {
+        const sel = st.annotations.find((a) => a.id === st.selectedId);
+        const type = (sel?.type ?? st.tool) as AnnotationType;
+        const p = presets.filter((x) => x.type === type)[Number(e.key) - 1];
+        if (p) {
+          if (p.blur) st.setBlurPrefs(p.blur);
+          else st.setToolStyle(type, p.style);
+          if (sel) st.update(sel.id, (a) => (p.blur && a.type === 'blur' ? { ...a, data: { ...a.data, ...p.blur } } : { ...a, style: { ...a.style, ...p.style } }));
+          flash(`Preset ${p.name}`);
+        }
+        return;
+      }
       const t = TOOLS.find((x) => x.key.toLowerCase() === k);
-      if (t && !e.altKey) st.setTool(t.id);
+      if (t && !e.altKey && !e.shiftKey) st.setTool(t.id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [copy, copyAndClose, exportPng, save, stepZoom, ed]);
+  }, [active, init, copy, copyAndClose, exportImage, save, stepZoom, ed, presets, flash]);
 
   const onWheel = (e: React.WheelEvent) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     stepZoom(e.deltaY < 0 ? 1 : -1);
   };
 
-  if (error) return <div className="editor-error">Could not open this capture: {error}</div>;
-  if (!init || !bg) return <div className="editor-loading">Loading…</div>;
-
-  const out = crop ?? { width: bg.naturalWidth, height: bg.naturalHeight };
+  const out = bg ? (crop ?? { width: bg.naturalWidth, height: bg.naturalHeight }) : null;
 
   return (
     <PromptContext.Provider value={ask}>
-    <div className="editor">
-      <header className="toolbar">
-        <div className="tools" role="toolbar" aria-label="Tools">
-          {TOOLS.map((t) => (
+      <div className="editor" hidden={!active}>
+        <div className="ed-body">
+          <ToolRail disabled={!init} />
+          <div className="ed-center">
+            <div className="canvas-toolbar">
+              <button className="icon ghost" aria-label="Undo (Ctrl Z)" title="Undo (Ctrl Z)" disabled={!canUndo} onClick={() => ed().undo()}>
+                <Icon name="undo" />
+              </button>
+              <button className="icon ghost" aria-label="Redo (Ctrl Shift Z)" title="Redo (Ctrl Shift Z)" disabled={!canRedo} onClick={() => ed().redo()}>
+                <Icon name="redo" />
+              </button>
+              <div className="menu-wrap">
+                <button className="ghost" aria-haspopup="menu" aria-expanded={menu} disabled={!init} onClick={() => setMenu((m) => !m)}>
+                  Templates <Icon name="chevronDown" size={12} />
+                </button>
+                {menu && (
+                  <PopMenu
+                    style={{ top: 32, left: 0 }}
+                    onClose={() => setMenu(false)}
+                    items={[
+                      ...templates.map((t) => ({
+                        label: `${t.name} · ${t.annotations.length}`,
+                        onClick: () => {
+                          if (!bg) return;
+                          ed().addMany(instantiateTemplate(t, bg.naturalWidth, bg.naturalHeight));
+                          flash(`Applied ${t.name}`);
+                        },
+                      })),
+                      ...(templates.length ? (['sep'] as const) : []),
+                      { label: 'Save markup as template…', disabled: !hasAnnotations, onClick: () => void saveAsTemplate() },
+                      ...templates.map((t) => ({ label: `Delete ${t.name}`, onClick: () => deleteTemplate(t.id) })),
+                    ]}
+                  />
+                )}
+              </div>
+              <div className="spacer" />
+              <div className="zoom" role="group" aria-label="Zoom">
+                <button className="icon ghost" aria-label="Zoom out (Ctrl −)" title="Zoom out (Ctrl −)" disabled={!init} onClick={() => stepZoom(-1)}>
+                  <Icon name="minus" />
+                </button>
+                <button className="ghost mono zoom-pct" title={zoom === 'fit' ? 'Fit (Ctrl 0). Click for 100%' : 'Click to fit (Ctrl 0)'} disabled={!init} onClick={() => setZoom(zoom === 'fit' ? 1 : 'fit')}>
+                  {Math.round(scale * 100)}%
+                </button>
+                <button className="icon ghost" aria-label="Zoom in (Ctrl =)" title="Zoom in (Ctrl =)" disabled={!init} onClick={() => stepZoom(1)}>
+                  <Icon name="plus" />
+                </button>
+              </div>
+              <button disabled={!init} onClick={() => void exportImage()} title="Export (Ctrl Shift E)">
+                Export…
+              </button>
+              <button className="primary" disabled={!init} onClick={() => void copy()} title="Copy to clipboard. Ctrl Enter copies and closes">
+                Copy <Keycaps keys={['Ctrl', 'C']} />
+              </button>
+            </div>
+            <div className="scroller" ref={scroller} onWheel={onWheel} onDragOver={(e) => e.dataTransfer.types.includes('application/x-magpie-capture') && e.preventDefault()} onDrop={(e) => void onDrop(e)}>
+              {bg && init ? (
+                <div className="center">
+                  <CanvasView ref={canvas} bg={bg} scale={scale} assetImages={assetImages} onGrabText={(r) => void grabText(r)} />
+                </div>
+              ) : (
+                <div className="ed-empty">
+                  {error ? (
+                    <>
+                      <h3>Could not open this capture</h3>
+                      <p className="muted">{error}</p>
+                    </>
+                  ) : loading ? null : (
+                    <>
+                      <h3>No capture open</h3>
+                      <p className="muted">Pick one from the tray below or the library, or take a new capture.</p>
+                      <div className="row">
+                        <button className="primary" onClick={() => api.capture('region')}>
+                          New capture <Keycaps keys={['Ctrl', 'Shift', 'S']} />
+                        </button>
+                        <button onClick={() => useApp.getState().setView('library')}>
+                          Open library <Keycaps keys={['Ctrl', '1']} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+          <Properties capture={init ? { path: init.path, tags: init.tags } : null} />
+        </div>
+
+        <LibraryTray active={active} />
+
+        <footer className="statusbar">
+          {init && out ? (
+            <>
+              <span>
+                {Math.round(out.width)}×{Math.round(out.height)} px{crop ? ' · cropped' : ''}
+              </span>
+              {init.manifest.sourceApp && <span title="Source">{init.manifest.sourceApp}</span>}
+              <span title={new Date(init.manifest.created).toLocaleString()}>{fmtTime(init.manifest.created)}</span>
+              <span className="path" title={init.path}>
+                {shortPath(init.path, home)}
+              </span>
+              {hasBlur && (
+                <span title="Blur and pixelate are applied to copies and exports. The .magpie file keeps the original pixels, so don't share it.">
+                  <Badge glyph="warn">Blur applies to exports only</Badge>
+                </span>
+              )}
+              {saveError && (
+                <span title={saveError}>
+                  <Badge glyph="warn">Save failed</Badge>
+                </span>
+              )}
+            </>
+          ) : (
+            <span>No capture open</span>
+          )}
+          <span className="spacer" />
+          <LocalBadge />
+        </footer>
+
+        {toast && (
+          <div className="toast">
+            <Badge tone="teal" glyph="check" size="lg">
+              {toast}
+            </Badge>
+          </div>
+        )}
+        {prompt && <PromptDialog req={prompt} onDone={() => setPrompt(null)} />}
+        {ocr && (
+          <TextResultDialog
+            {...ocr}
+            onCopy={() => {
+              void api.copyText(ocr.text);
+              flash('Copied text');
+            }}
+            onClose={() => setOcr(null)}
+          />
+        )}
+      </div>
+    </PromptContext.Provider>
+  );
+}
+
+function ToolRail({ disabled }: { disabled: boolean }) {
+  const tool = useEditor((s) => s.tool);
+  const groups: Array<(typeof TOOLS)[number]['group']> = ['shapes', 'markup', 'image'];
+  return (
+    <nav className="tool-rail" role="toolbar" aria-orientation="vertical" aria-label="Tools">
+      {groups.map((g, gi) => (
+        <div className="rail-group" key={g}>
+          {gi > 0 && <div className="rail-sep" />}
+          {TOOLS.filter((t) => t.group === g).map((t) => (
             <button
               key={t.id}
-              className={`tool ${tool === t.id ? 'active' : ''}`}
+              className={`rail-btn ${tool === t.id ? 'active' : ''}`}
               title={`${t.label} (${t.key})`}
+              aria-label={`${t.label} (${t.key})`}
               aria-pressed={tool === t.id}
-              onClick={() => ed().setTool(t.id)}
+              disabled={disabled}
+              onClick={() => useEditor.getState().setTool(t.id)}
             >
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d={t.icon} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+                <path d={t.icon} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
+              <span className="rail-key">{t.key}</span>
             </button>
           ))}
         </div>
-        <div className="spacer" />
-        <div className="menu-wrap">
-          <button aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
-            Templates ▾
-          </button>
-          {menu && (
-            <>
-              <div className="menu-scrim" onClick={() => setMenu(false)} />
-              <div className="menu" role="menu">
-                {templates.length === 0 && <div className="menu-empty muted">No templates yet</div>}
-                {templates.map((t) => (
-                  <div key={t.id} className="menu-row">
-                    <button
-                      role="menuitem"
-                      className="menu-item"
-                      onClick={() => {
-                        setMenu(false);
-                        if (!bg) return;
-                        ed().addMany(instantiateTemplate(t, bg.naturalWidth, bg.naturalHeight));
-                        flash(`Applied "${t.name}"`);
-                      }}
-                    >
-                      {t.name} <span className="muted">· {t.annotations.length}</span>
-                    </button>
-                    <button className="menu-del" aria-label={`Delete template ${t.name}`} onClick={() => deleteTemplate(t.id)}>
-                      ×
-                    </button>
-                  </div>
-                ))}
-                <div className="menu-sep" />
-                <button role="menuitem" className="menu-item" disabled={!hasAnnotations} onClick={() => void saveAsTemplate()}>
-                  Save annotations as template…
-                </button>
-              </div>
-            </>
-          )}
-        </div>
-        <button title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={() => ed().undo()}>
-          Undo
-        </button>
-        <button title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={() => ed().redo()}>
-          Redo
-        </button>
-        <span className="divider" />
-        <button title="Export PNG (Ctrl+Shift+S)" onClick={() => void exportPng()}>
-          Export PNG
-        </button>
-        <button className="primary" title="Copy to clipboard (Ctrl+C) · Copy & close (Ctrl+Enter)" onClick={() => void copy()}>
-          Copy
-        </button>
-      </header>
-
-      <div className="body">
-        <div className="scroller" ref={scroller} onWheel={onWheel}>
-          <div className="center">
-            <CanvasView ref={canvas} bg={bg} scale={scale} assetImages={assetImages} onGrabText={(r) => void grabText(r)} />
-          </div>
-        </div>
-        <Properties />
-      </div>
-
-      <footer className="statusbar">
-        <span>
-          {Math.round(out.width)} × {Math.round(out.height)} px{crop ? ' (cropped)' : ''}
-        </span>
-        <span className="zoom">
-          <button onClick={() => stepZoom(-1)} title="Zoom out (Ctrl+−)">
-            −
-          </button>
-          <button onClick={() => setZoom('fit')} title="Fit (Ctrl+0)" className={zoom === 'fit' ? 'active' : ''}>
-            {Math.round(scale * 100)}%
-          </button>
-          <button onClick={() => stepZoom(1)} title="Zoom in (Ctrl+=)">
-            +
-          </button>
-        </span>
-        {hasBlur && <span className="note">Blur is baked into PNG exports. The .magpie file keeps the original pixels, so don't share it.</span>}
-        <span className="spacer" />
-        <span className="muted">{status}</span>
-      </footer>
-
-      {toast && <div className="toast">{toast}</div>}
-      {prompt && <PromptDialog req={prompt} onDone={() => setPrompt(null)} />}
-      {ocr && (
-        <TextResultDialog
-          {...ocr}
-          onCopy={() => {
-            void api.copyText(ocr.text);
-            flash('Copied text');
-          }}
-          onClose={() => setOcr(null)}
-        />
-      )}
-    </div>
-    </PromptContext.Provider>
+      ))}
+    </nav>
   );
 }
 

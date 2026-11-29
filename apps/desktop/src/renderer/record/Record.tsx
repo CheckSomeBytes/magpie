@@ -4,6 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
+import { acceleratorLabel } from '../../shared/accelerator';
 
 type Phase = 'starting' | 'recording' | 'paused' | 'saving' | 'error';
 
@@ -179,7 +180,7 @@ export function Record() {
       </div>
       {note && <div className="note">{note}</div>}
       <div className="rec-row">
-        <button className="primary" disabled={phase === 'saving' || phase === 'error'} onClick={stop} title={stopHotkey ? `Stop (${stopHotkey})` : 'Stop'}>
+        <button className="primary" disabled={phase === 'saving' || phase === 'error'} onClick={stop} title={stopHotkey ? `Stop (${acceleratorLabel(stopHotkey)})` : 'Stop'}>
           Stop
         </button>
         <button disabled={phase === 'saving' || phase === 'error'} onClick={togglePause}>

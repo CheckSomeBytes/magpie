@@ -39,9 +39,9 @@ const files = (ext) => { const out = []; const walk = (d) => { for (const f of r
 const durationOf = (f) => { try { execFileSync(ffmpeg, ['-hide_banner', '-i', f], { stdio: 'pipe' }); } catch (e) { const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(String(e.stderr)); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : NaN; } return NaN; };
 
 try {
-  const lib = new Cdp((await waitTarget((t) => t.url.includes('/library/'))).webSocketDebuggerUrl);
+  const lib = new Cdp((await waitTarget((t) => t.url.includes('/app/'))).webSocketDebuggerUrl);
   await lib.send('Runtime.enable'); await lib.send('Page.enable');
-  await until(() => lib.eval(`!!document.querySelector('.search')`), 15000);
+  await until(() => lib.eval(`!!document.querySelector('.lib-toolbar .search input')`), 15000);
 
   // 1. Record via the hotkey path (second instance).
   run(['--capture=video']);
@@ -93,16 +93,16 @@ try {
   await vid.shot(join(dir, 'V3-exported.png'));
 
   // 5. Library shows the recording and the MP4 as videos; tagging writes a sidecar.
-  const cards = await until(async () => { const n = await lib.eval(`document.querySelectorAll('.card .badge').length`); return n >= 2 ? n : null; }, 20000);
+  const cards = await until(async () => { const n = await lib.eval(`document.querySelectorAll('.library .card .play').length`); return n >= 2 ? n : null; }, 20000);
   check('library lists videos with a duration badge', cards >= 2, `badges=${cards}`);
-  await lib.eval(`[...document.querySelectorAll('.card')].find(c => c.title.endsWith('.webm'))?.click()`);
+  await lib.eval(`[...document.querySelectorAll('.library .card')].find(c => c.title.endsWith('.webm'))?.click()`);
   await sleep(300);
-  await lib.eval(`document.querySelector('.tag-editor input').focus()`);
+  await lib.eval(`document.querySelector('.lib-inspector .badge.add').click()`);
   await lib.type('demo');
   await lib.key('Enter', 'Enter', 13);
   const side = await until(() => existsSync(`${webm[0]}.json`) && JSON.parse(readFileSync(`${webm[0]}.json`, 'utf8')).tags?.includes('demo'));
   check('tagging a video writes its sidecar', !!side);
-  const tagged = await until(() => lib.eval(`[...document.querySelectorAll('.side-item.tag')].some(b => b.textContent.includes('demo'))`));
+  const tagged = await until(() => lib.eval(`[...document.querySelectorAll('.side-list.tags .side-row')].some(b => b.textContent.includes('demo'))`));
   check('sidebar picks up the video tag', !!tagged);
   await lib.shot(join(dir, 'V4-library.png'));
 

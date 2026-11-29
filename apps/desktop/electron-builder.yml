@@ -53,7 +53,7 @@ appImage:
 win:
   target:
     - nsis
-  icon: resources/icons/256x256.png
+  icon: resources/icons/icon.ico
 nsis:
   oneClick: true
   perMachine: false

@@ -46,6 +46,9 @@ interface Row {
   tags: string | null;
   kind: 'image' | 'video';
   duration: number | null;
+  file_size: number;
+  app_hint: string | null;
+  ocr_len: number | null;
 }
 
 const SEP = '\u001f';
@@ -239,6 +242,15 @@ export class LibraryDb {
       params.push(tag);
     }
     if (q.untagged) where.push('NOT EXISTS (SELECT 1 FROM capture_tags ct WHERE ct.capture_id = c.id)');
+    if (q.since) {
+      where.push('c.created_at >= ?');
+      params.push(q.since);
+    }
+    if (q.kind) {
+      where.push('c.kind = ?');
+      params.push(q.kind);
+    }
+    if (q.hasText) where.push("length(c.ocr_text) > 0");
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const order = q.sort === 'oldest' ? 'c.created_at ASC, c.id ASC' : 'c.created_at DESC, c.id DESC';
     const limit = Math.max(1, Math.min(q.limit ?? 200, 5000));
@@ -248,7 +260,7 @@ export class LibraryDb {
     const rows = this.db
       .prepare(
         `SELECT c.id, c.path, c.title, c.created_at, c.modified_at, c.width, c.height, c.annotation_count, c.file_mtime,
-                c.thumb IS NOT NULL AS has_thumb, c.kind, c.duration,
+                c.thumb IS NOT NULL AS has_thumb, c.kind, c.duration, c.file_size, c.app_hint, length(c.ocr_text) AS ocr_len,
                 (SELECT group_concat(t.name, '${SEP}') FROM capture_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.capture_id = c.id) AS tags
          FROM captures c ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`,
       )
@@ -260,7 +272,7 @@ export class LibraryDb {
     const row = this.db
       .prepare(
         `SELECT c.id, c.path, c.title, c.created_at, c.modified_at, c.width, c.height, c.annotation_count, c.file_mtime,
-                c.thumb IS NOT NULL AS has_thumb, c.kind, c.duration,
+                c.thumb IS NOT NULL AS has_thumb, c.kind, c.duration, c.file_size, c.app_hint, length(c.ocr_text) AS ocr_len,
                 (SELECT group_concat(t.name, '${SEP}') FROM capture_tags ct JOIN tags t ON t.id = ct.tag_id WHERE ct.capture_id = c.id) AS tags
          FROM captures c WHERE c.id = ?`,
       )
@@ -281,10 +293,25 @@ export class LibraryDb {
     ).all() as unknown as TagCount[];
   }
 
-  counts(): { all: number; untagged: number } {
-    const all = (this.stmt('SELECT COUNT(*) AS n FROM captures').get() as { n: number }).n;
-    const untagged = (this.stmt('SELECT COUNT(*) AS n FROM captures c WHERE NOT EXISTS (SELECT 1 FROM capture_tags ct WHERE ct.capture_id = c.id)').get() as { n: number }).n;
-    return { all, untagged };
+  counts(since?: string): { all: number; untagged: number; today: number; recordings: number; hasText: number; bytes: number } {
+    const n = (sql: string, ...p: string[]) => (this.stmt(sql).get(...p) as { n: number | null }).n ?? 0;
+    return {
+      all: n('SELECT COUNT(*) AS n FROM captures'),
+      untagged: n('SELECT COUNT(*) AS n FROM captures c WHERE NOT EXISTS (SELECT 1 FROM capture_tags ct WHERE ct.capture_id = c.id)'),
+      today: since ? n('SELECT COUNT(*) AS n FROM captures WHERE created_at >= ?', since) : 0,
+      recordings: n("SELECT COUNT(*) AS n FROM captures WHERE kind = 'video'"),
+      hasText: n('SELECT COUNT(*) AS n FROM captures WHERE length(ocr_text) > 0'),
+      bytes: n('SELECT SUM(file_size) AS n FROM captures'),
+    };
+  }
+
+  idForPath(path: string): number | null {
+    const r = this.stmt('SELECT id FROM captures WHERE path = ?').get(path) as { id: number } | undefined;
+    return r?.id ?? null;
+  }
+
+  countNeedsOcr(): number {
+    return (this.stmt("SELECT COUNT(*) AS n FROM captures WHERE ocr_text IS NULL AND kind = 'image'").get() as { n: number }).n;
   }
 
   thumb(id: number): { data: Uint8Array; mime: string } | null {
@@ -340,5 +367,8 @@ function toItem(r: Row): LibraryItem {
     thumbUrl: r.has_thumb ? `magpie-thumb://t/${r.id}?v=${Math.round(r.file_mtime)}` : null,
     kind: r.kind ?? 'image',
     duration: r.duration ?? null,
+    fileSize: r.file_size ?? 0,
+    source: r.app_hint ?? null,
+    ocrChars: r.ocr_len ?? null,
   };
 }

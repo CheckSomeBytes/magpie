@@ -46,21 +46,46 @@ export function AnnotationNode(props: ShapeProps) {
   const sw = a.style.strokeWidth;
 
   switch (a.type) {
-    case 'arrow':
+    case 'arrow': {
+      const head = a.data.head ?? 'filled';
+      const [x0, y0, x1, y1] = a.data.points;
+      const len = Math.max(10, sw * 3);
+      if (head === 'open') {
+        // Shaft plus a chevron: the shaft stops short so its cap doesn't poke through.
+        const ang = Math.atan2(y1 - y0, x1 - x0);
+        const wing = (s: number) => [x1 - len * Math.cos(ang + s * 0.5), y1 - len * Math.sin(ang + s * 0.5)];
+        return (
+          <Group {...common}>
+            <Line points={[x0, y0, x1, y1]} stroke={a.style.stroke} strokeWidth={sw} lineCap="round" hitStrokeWidth={Math.max(sw, 18)} />
+            <Line points={[...wing(1), x1, y1, ...wing(-1)]} stroke={a.style.stroke} strokeWidth={sw} lineCap="round" lineJoin="round" hitStrokeWidth={Math.max(sw, 18)} />
+          </Group>
+        );
+      }
+      let points: number[] = a.data.points;
+      if (head === 'curved') {
+        // Bow the shaft to the left of its direction by a fifth of its length.
+        const mx = (x0 + x1) / 2;
+        const my = (y0 + y1) / 2;
+        const k = 0.2;
+        points = [x0, y0, mx + (y1 - y0) * k, my - (x1 - x0) * k, x1, y1];
+      }
       return (
         <Arrow
           {...common}
-          points={a.data.points}
+          points={points}
+          tension={head === 'curved' ? 0.5 : 0}
+          pointerAtBeginning={head === 'both'}
           stroke={a.style.stroke}
           fill={a.style.stroke}
           strokeWidth={sw}
-          pointerLength={Math.max(10, sw * 3)}
-          pointerWidth={Math.max(10, sw * 3)}
+          pointerLength={len}
+          pointerWidth={len}
           lineCap="round"
           lineJoin="round"
           hitStrokeWidth={Math.max(sw, 18)}
         />
       );
+    }
     case 'line':
       return <Line {...common} points={a.data.points} stroke={a.style.stroke} strokeWidth={sw} lineCap="round" hitStrokeWidth={Math.max(sw, 18)} />;
     case 'rect':

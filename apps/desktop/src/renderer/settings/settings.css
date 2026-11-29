@@ -1,0 +1,463 @@
+/* Settings window. Nav on --surface, content on --ground, groups on --surface. */
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.tb-title {
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+}
+
+/* ---- nav -------------------------------------------------------------------- */
+
+.snav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 8px 8px;
+  background: var(--surface);
+  border-top-right-radius: var(--radius-panel);
+}
+.snav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sfind {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.sfind .icon {
+  position: absolute;
+  left: 8px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.sfind input {
+  width: 100%;
+  padding-left: 28px;
+  padding-right: 8px;
+}
+.sfind .kbds {
+  position: absolute;
+  right: 5px;
+  pointer-events: none;
+}
+.sfind kbd {
+  height: 18px;
+  min-width: 18px;
+  font-size: 10px;
+  background: var(--surface);
+}
+
+.snav-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  /* Room for the selected row's offset shadow. */
+  padding: 0 3px 3px 0;
+}
+.snav-list button {
+  width: 100%;
+  height: var(--row);
+  justify-content: flex-start;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text);
+}
+.snav-list button:hover:not(:disabled) {
+  background: var(--raised);
+}
+.snav-list button.on,
+.snav-list button.on:hover:not(:disabled) {
+  background: var(--teal);
+  color: var(--teal-ink);
+  box-shadow: 3px 3px 0 var(--teal-shadow);
+}
+
+.sfind-results {
+  flex: 1;
+  overflow-y: auto;
+}
+.sfind-results li {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 40px;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.sfind-results li.on {
+  background: var(--hover);
+}
+.sfind-results .r-label {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sfind-results .r-section {
+  font-size: 11px;
+  color: var(--text-2);
+}
+.sfind-results .sfind-empty {
+  cursor: default;
+}
+
+.snav-foot {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+/* ---- content ------------------------------------------------------------------- */
+
+.scontent {
+  overflow-y: auto;
+  background: var(--ground);
+}
+.scontent-inner {
+  max-width: 760px;
+  padding: 18px 28px 64px;
+}
+
+.ssection {
+  margin-bottom: 32px;
+  scroll-margin-top: 16px;
+}
+.ssection > h2 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.sgroup-wrap + .sgroup-wrap {
+  margin-top: 14px;
+}
+.sgroup-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin: 0 0 6px 2px;
+}
+.sgroup {
+  background: var(--surface);
+  border-radius: var(--radius-panel);
+  padding: 4px 12px;
+}
+
+.srow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row);
+  margin: 0 -8px;
+  padding: 2px 8px;
+  border-radius: var(--radius-control);
+  transition: background-color 0.4s;
+}
+.srow-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+.srow-label .lbl {
+  font-weight: 500;
+}
+.srow-label .hint {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.srow-ctl {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Find-a-setting and "open at this hotkey" highlight. */
+.srow.flash,
+.preset.flash,
+.presets.flash {
+  background: var(--hover);
+  transition: none;
+}
+.srow.flash .hk-fix {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.fact {
+  font-size: 12px;
+}
+.path {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lang-code {
+  color: var(--text-2);
+}
+
+.snote {
+  margin: 8px 2px 0;
+  font-size: 12px;
+}
+.snote code {
+  color: var(--text);
+}
+
+/* ---- hotkeys -------------------------------------------------------------------- */
+
+.hk-row {
+  min-height: 36px;
+}
+.hk-row .srow-label {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+.hk-row .srow-label .lbl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hk-row .srow-ctl {
+  flex: 1 1 auto;
+}
+.hk-kind {
+  font-weight: 400;
+}
+.hk-reason {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hk-fix {
+  height: 24px;
+  margin-right: 2px;
+}
+.hk-keys {
+  flex: none;
+  min-width: 96px;
+  justify-content: flex-end;
+  padding: 0 4px;
+}
+.hk-keys.recording,
+.hk-keys.recording:hover:not(:disabled) {
+  background: transparent;
+}
+.hk-none {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.hk-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.hk-hint kbd {
+  height: 18px;
+  font-size: 10px;
+}
+
+/* ---- diagnostics ------------------------------------------------------------------ */
+
+.doctor {
+  list-style: none;
+  margin: 0;
+  padding: 2px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.doctor li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.doctor .badge {
+  margin-top: 1px;
+  min-width: 64px;
+}
+.doctor-msg {
+  font-size: 12px;
+  line-height: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---- presets ------------------------------------------------------------------------ */
+
+.presets {
+  margin: 0 -8px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+}
+.presets-empty {
+  margin: 8px 0 4px;
+  font-size: 12px;
+}
+.preset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: var(--radius-control);
+}
+.preset + .preset {
+  border-top: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.preset-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.preset-line .spacer {
+  flex: 1;
+}
+.preset-name {
+  flex: 1 1 140px;
+  min-width: 120px;
+  font-weight: 500;
+}
+.preset-delay {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.preset-delay input {
+  width: 52px;
+  padding: 0 4px 0 8px;
+}
+.preset-tags {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+.preset-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.presets-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 0 8px;
+  font-size: 12px;
+}
+.presets-foot button {
+  font-size: 13px;
+}
+.presets-foot code {
+  color: var(--text);
+}
+.preset + .presets-foot,
+.presets-empty + .presets-foot {
+  border-top: 1px solid var(--border);
+  margin-top: 0;
+}
+
+/* ---- privacy ------------------------------------------------------------------------- */
+
+.privacy-head {
+  min-height: 44px;
+}
+.privacy-head .lbl {
+  font-weight: 600;
+  font-size: 14px;
+}
+.promises {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.promises li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+.promises .lbl {
+  font-weight: 500;
+}
+.promises .muted {
+  font-size: 12px;
+}
+.check-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--teal-ink);
+}
+.check-dot .glyph {
+  width: 10px;
+  height: 10px;
+}
+
+/* ---- toast ----------------------------------------------------------------------------- */
+
+.settings .toast .badge {
+  height: auto;
+  min-height: 24px;
+  max-width: 70vw;
+  padding: 3px 10px;
+  white-space: normal;
+}
+
+/* ---- narrow windows --------------------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .settings-body {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+  .scontent-inner {
+    padding: 16px 20px 56px;
+  }
+}

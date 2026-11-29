@@ -4,7 +4,7 @@
  * main feeds it one capture at a time and stores the text in the index.
  */
 import { BrowserWindow, ipcMain } from 'electron';
-import { CH } from '../../shared/ipc';
+import { CH, type OcrStatus } from '../../shared/ipc';
 import { settings } from '../settings';
 import { loadProject } from '../store/project-store';
 import { createAppWindow } from '../windows/common';
@@ -17,6 +17,8 @@ let win: BrowserWindow | null = null;
 let ready: Promise<void> | null = null;
 let markReady: (() => void) | null = null;
 let running = false;
+/** Paused from Settings; not persisted (a restart resumes). */
+let paused = false;
 let idleTimer: NodeJS.Timeout | undefined;
 const waiting = new Map<number, { resolve: (t: string) => void; reject: (e: Error) => void }>();
 
@@ -65,14 +67,31 @@ function recognize(id: number, png: Uint8Array): Promise<string> {
   });
 }
 
+export function ocrStatus(): OcrStatus {
+  let pending = 0;
+  try {
+    pending = lib().countNeedsOcr();
+  } catch {
+    /* library not ready */
+  }
+  return { enabled: settings.get().ocrEnabled, paused, running, pending };
+}
+
+export function setOcrPaused(p: boolean): void {
+  paused = p;
+  broadcastChanged();
+  if (!p) void kickOcr();
+}
+
 export async function kickOcr(): Promise<void> {
-  if (running || !settings.get().ocrEnabled) return;
+  if (running || paused || !settings.get().ocrEnabled) return;
   running = true;
+  broadcastChanged();
   clearTimeout(idleTimer);
   let done = 0;
   try {
     for (;;) {
-      if (!settings.get().ocrEnabled) break;
+      if (!settings.get().ocrEnabled || paused) break;
       const [job] = lib().needsOcr(1);
       if (!job) break;
       let text = '';
@@ -90,8 +109,8 @@ export async function kickOcr(): Promise<void> {
     }
   } finally {
     running = false;
+    broadcastChanged();
     if (done) {
-      broadcastChanged();
       console.log(`[ocr] read ${done} capture(s)`);
     }
     // Free the ~100 MB tesseract worker when there's nothing left to do.

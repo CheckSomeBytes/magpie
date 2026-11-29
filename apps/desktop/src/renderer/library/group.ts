@@ -6,28 +6,34 @@ export interface DayGroup {
   items: LibraryItem[];
 }
 
-function dayKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+const startOfDay = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+
+/** Bucket for a capture: "Today", "Yesterday", "This week", then the month. */
+export function bucket(d: Date, now = new Date()): { key: string; label: string } {
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
+  if (days <= 0) return { key: 'today', label: 'Today' };
+  if (days === 1) return { key: 'yesterday', label: 'Yesterday' };
+  if (days < 7) return { key: 'week', label: 'This week' };
+  const sameYear = d.getFullYear() === now.getFullYear();
+  return {
+    key: `${d.getFullYear()}-${d.getMonth()}`,
+    label: d.toLocaleDateString('en-US', { month: 'long', ...(sameYear ? {} : { year: 'numeric' }) }),
+  };
 }
 
-/** "Today", "Yesterday", weekday within the last week, else a full date. Items arrive pre-sorted. */
+/** Kept for callers that label a single day. */
 export function dayLabel(d: Date, now = new Date()): string {
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((start(now) - start(d)) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  if (days > 1 && days < 7) return d.toLocaleDateString([], { weekday: 'long' });
-  return d.toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? { year: undefined } : {}) });
+  return bucket(d, now).label;
 }
 
+/** Items arrive pre-sorted; consecutive items in the same bucket share a group. */
 export function groupByDay(items: LibraryItem[], _sort: 'newest' | 'oldest', now = new Date()): DayGroup[] {
   const groups: DayGroup[] = [];
   for (const item of items) {
-    const d = new Date(item.createdAt);
-    const key = dayKey(d);
+    const b = bucket(new Date(item.createdAt), now);
     const last = groups[groups.length - 1];
-    if (last && last.key === key) last.items.push(item);
-    else groups.push({ key, label: dayLabel(d, now), items: [item] });
+    if (last && last.key === b.key) last.items.push(item);
+    else groups.push({ ...b, items: [item] });
   }
   return groups;
 }

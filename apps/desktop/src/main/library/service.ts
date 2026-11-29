@@ -9,10 +9,11 @@ import { watch, type FSWatcher } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { normalizeTags } from '@magpie/format';
-import { CH, type LibraryOverview, type LibraryQuery, type LibraryResult } from '../../shared/ipc';
+import { CH, type EditorInit, type LibraryItem, type LibraryOverview, type LibraryQuery, type LibraryResult } from '../../shared/ipc';
 import { settings } from '../settings';
 import { autosaveRoot, projectEvents, updateManifest } from '../store/project-store';
-import { closeEditorsForPath } from '../windows/editor';
+import { closeEditorsForPath, projectData } from '../windows/main';
+import { ocrStatus } from './ocr';
 import { LibraryDb } from './db';
 import { isVideoFile, readMeta, sidecarPath, writeMeta } from '../media/sidecar';
 import { libraryPathFor, syncFolder, syncPaths } from './indexer';
@@ -135,8 +136,50 @@ export function libraryQuery(q: LibraryQuery): LibraryResult {
 }
 
 export function libraryOverview(): LibraryOverview {
-  const { all, untagged } = lib().counts();
-  return { root: watchedRoot || autosaveRoot(), all, untagged, tags: lib().tags(), scanning: scanning !== null };
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const c = lib().counts(midnight.toISOString());
+  return {
+    root: watchedRoot || autosaveRoot(),
+    home: app.getPath('home'),
+    ...c,
+    tags: lib().tags(),
+    scanning: scanning !== null,
+    watching: watcher !== null,
+    ocr: ocrStatus(),
+  };
+}
+
+export function itemByPath(path: string): LibraryItem | null {
+  const id = lib().idForPath(path);
+  return id === null ? null : lib().get(id);
+}
+
+export async function projectFor(id: number): Promise<EditorInit | null> {
+  const [p] = lib().pathsFor([id]);
+  if (!p || isVideoFile(p)) return null;
+  return projectData(p);
+}
+
+/** Privacy: move the whole captures folder to the system trash. */
+export async function deleteAll(parent?: BrowserWindow): Promise<boolean> {
+  const root = watchedRoot || autosaveRoot();
+  const opts = {
+    type: 'warning' as const,
+    buttons: ['Move library to Trash', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Move the whole captures folder to the Trash?',
+    detail: `${root}\n\nEvery capture and recording in it goes to the system Trash. You can restore the folder from there.`,
+  };
+  const { response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+  if (response !== 0) return false;
+  for (const p of lib().pathsFor(lib().query({ limit: 5000 }).items.map((i) => i.id))) closeEditorsForPath(p);
+  watcher?.close();
+  watcher = null;
+  await shell.trashItem(root);
+  await startWatching(); // recreates an empty folder and drops the old rows
+  return true;
 }
 
 export function libraryPaths(ids: number[]): string[] {

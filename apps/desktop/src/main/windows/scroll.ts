@@ -10,7 +10,7 @@ import { lastStreamDisplay } from '../capture/display-media';
 import { settings } from '../settings';
 import { createProjectFromCapture } from '../store/project-store';
 import { createAppWindow } from './common';
-import { openEditor } from './editor';
+import { openEditor } from './main';
 
 let win: BrowserWindow | null = null;
 let phase: ScrollPhase | 'starting' = 'starting';

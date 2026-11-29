@@ -121,7 +121,7 @@ describe('query', () => {
     expect(db.query({ tags: ['ops'] }).total).toBe(2);
     expect(db.query({ tags: ['OPS', 'metrics'] }).total).toBe(1);
     expect(db.query({ untagged: true }).items.map((i) => i.title)).toEqual(['three']);
-    expect(db.counts()).toEqual({ all: 3, untagged: 1 });
+    expect(db.counts()).toMatchObject({ all: 3, untagged: 1, recordings: 0 });
   });
 
   it('sorts and pages', () => {
@@ -170,7 +170,8 @@ describe('day grouping', () => {
   it('labels days', () => {
     expect(dayLabel(new Date(2026, 10, 13, 8), now)).toBe('Today');
     expect(dayLabel(new Date(2026, 10, 12, 23), now)).toBe('Yesterday');
-    expect(dayLabel(new Date(2026, 10, 10), now)).toMatch(/day$/);
+    expect(dayLabel(new Date(2026, 10, 10), now)).toBe('This week');
+    expect(dayLabel(new Date(2026, 9, 2), now)).toBe('October');
     expect(dayLabel(new Date(2025, 0, 2), now)).toMatch(/2025/);
   });
   it('groups consecutive items by day', () => {

@@ -63,3 +63,54 @@ export function acceleratorFromEvent(e: KeyLike): string | null {
   if (e.metaKey) mods.push('Super');
   return [...mods, key].join('+');
 }
+
+const CAP_NAMES: Record<string, string> = {
+  control: 'Ctrl',
+  ctrl: 'Ctrl',
+  commandorcontrol: 'Ctrl',
+  cmdorctrl: 'Ctrl',
+  command: 'Super',
+  cmd: 'Super',
+  super: 'Super',
+  meta: 'Super',
+  alt: 'Alt',
+  option: 'Alt',
+  altgr: 'AltGr',
+  shift: 'Shift',
+  printscreen: 'PrtSc',
+  escape: 'Esc',
+  esc: 'Esc',
+  return: 'Enter',
+  enter: 'Enter',
+  plus: '+',
+  space: 'Space',
+  backspace: 'Bksp',
+  delete: 'Del',
+  insert: 'Ins',
+  pageup: 'PgUp',
+  pagedown: 'PgDn',
+  up: '↑',
+  down: '↓',
+  left: '←',
+  right: '→',
+  scrolllock: 'ScrLk',
+  mediaplaypause: 'Pause',
+};
+
+/** "Control+Shift+PrintScreen" → ["Ctrl", "Shift", "PrtSc"]: one entry per keycap. */
+export function acceleratorCaps(acc: string): string[] {
+  if (!acc) return [];
+  // "Control++" means the plus key; split on '+' that separates parts only.
+  const parts = acc.split(/\+(?!$)/).filter(Boolean);
+  return parts.map((p) => {
+    const named = CAP_NAMES[p.toLowerCase()];
+    if (named) return named;
+    if (/^num[0-9]$/i.test(p)) return `Num${p.slice(3)}`;
+    return p.length === 1 ? p.toUpperCase() : p;
+  });
+}
+
+/** Plain-text form for titles and aria labels: "Ctrl Shift PrtSc". */
+export function acceleratorLabel(acc: string): string {
+  return acceleratorCaps(acc).join(' ');
+}

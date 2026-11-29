@@ -111,3 +111,15 @@ describe('acceleratorFromEvent', () => {
     expect(acceleratorFromEvent(ev({ key: 'Shift', code: 'ShiftLeft', shiftKey: true }))).toBeNull();
   });
 });
+
+import { acceleratorCaps } from '../src/shared/accelerator';
+
+describe('acceleratorCaps', () => {
+  it('abbreviates to keycaps', () => {
+    expect(acceleratorCaps('Control+Shift+PrintScreen')).toEqual(['Ctrl', 'Shift', 'PrtSc']);
+    expect(acceleratorCaps('CommandOrControl+Alt+s')).toEqual(['Ctrl', 'Alt', 'S']);
+    expect(acceleratorCaps('Escape')).toEqual(['Esc']);
+    expect(acceleratorCaps('Control++')).toEqual(['Ctrl', '+']);
+    expect(acceleratorCaps('')).toEqual([]);
+  });
+});

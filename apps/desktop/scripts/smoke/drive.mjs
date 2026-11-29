@@ -53,21 +53,31 @@ class Cdp {
 const annCount = () => JSON.parse(strFromU8(unzipSync(readFileSync(proj))['annotations.json'])).annotations;
 
 try {
-  // ---- A: editor renders an existing project
-  const ed = new Cdp((await waitTarget((t) => t.url.includes('/editor/'))).webSocketDebuggerUrl);
+  // ---- A: the main window opens the project in its Editor view
+  const ed = new Cdp((await waitTarget((t) => t.url.includes('/app/'))).webSocketDebuggerUrl);
   await ed.send('Runtime.enable'); await ed.send('Page.enable');
-  await sleep(2500);
+  await sleep(3000);
   await ed.shot(join(dir, '1-editor-open.png'));
-  const hasCanvas = await ed.eval(`!!document.querySelector('.canvas-wrap canvas')`);
-  check('editor renders Konva canvas', hasCanvas);
+  const hasCanvas = await ed.eval(`!!document.querySelector('.editor:not([hidden]) .canvas-wrap canvas')`);
+  check('editor view renders Konva canvas', hasCanvas);
+  const fonts = await ed.eval(`document.fonts.check('13px Inter') && document.fonts.check('11px "JetBrains Mono"')`);
+  check('bundled fonts load', fonts);
+  const rail = await ed.eval(`document.querySelectorAll('.tool-rail .rail-btn').length`);
+  check('tool rail has 12 tools', rail === 12, String(rail));
+  const docTitle = await ed.eval(`document.querySelector('.doc-title')?.textContent`);
+  check('title bar shows capture title and Saved', /Saved/.test(docTitle ?? ''), docTitle);
 
   // ---- B: draw a rectangle with the R tool
   const box = await ed.eval(`(() => { const r = document.querySelector('.canvas-wrap').getBoundingClientRect(); return {x:r.x,y:r.y,w:r.width,h:r.height}; })()`);
   await ed.key('r', 'KeyR', 82, 0, 'r');
   await ed.drag(box.x + box.w * 0.06, box.y + box.h * 0.75, box.x + box.w * 0.3, box.y + box.h * 0.93);
   await sleep(300);
-  // ---- arrow too
+  // ---- arrow too, with an open head
   await ed.key('a', 'KeyA', 65, 0, 'a');
+  await sleep(300);
+  const headBtn = await ed.eval(`(() => { const b = document.querySelector('.props [aria-label="Open"]'); b?.click(); return !!b; })()`);
+  check('arrow inspector shows head choices', headBtn);
+  await sleep(200);
   await ed.drag(box.x + box.w * 0.9, box.y + box.h * 0.9, box.x + box.w * 0.75, box.y + box.h * 0.7);
   await sleep(300);
   await ed.shot(join(dir, '2-editor-drawn.png'));
@@ -77,6 +87,7 @@ try {
   await sleep(2500);
   const anns = annCount();
   check('save writes new annotations to .magpie', anns.length === 10, `count=${anns.length}`);
+  check('arrow keeps its head style', anns.some((a) => a.type === 'arrow' && a.data.head === 'open'));
   const entries = Object.keys(unzipSync(readFileSync(proj)));
   check('save writes thumb.webp', entries.includes('thumb.webp'), entries.join(','));
 
@@ -97,10 +108,19 @@ try {
   await sleep(800);
   const toast = await ed.eval(`document.querySelector('.toast')?.textContent ?? null`);
   check('Ctrl+C copies (toast shown)', toast === 'Copied to clipboard', String(toast));
-  const status = await ed.eval(`document.querySelector('.statusbar')?.textContent`);
+  const status = await ed.eval(`document.querySelector('.editor .statusbar')?.textContent`);
   check('status bar shows cropped size', /cropped/.test(status), status);
+
+  // ---- E2: library view in the same window
+  await ed.key('1', 'Digit1', 49, 2);
+  await sleep(1200);
+  const libShown = await ed.eval(`!document.querySelector('.library').hidden && document.querySelector('.editor').hidden`);
+  check('Ctrl+1 switches to the Library view', libShown);
+  await ed.shot(join(dir, '4b-library-view.png'));
+  await ed.key('2', 'Digit2', 50, 2);
+  await sleep(500);
   const edErrors = ed.errors();
-  check('no editor console errors', edErrors.length === 0, edErrors.join(' | '));
+  check('no main window console errors', edErrors.length === 0, edErrors.join(' | '));
 
   // ---- F: capture region through overlay (fake provider), via second instance CLI
   run(['--capture', 'region']);
@@ -109,40 +129,56 @@ try {
   await ov.send('Runtime.enable'); await ov.send('Page.enable');
   await sleep(1500);
   const vw = await ov.eval(`({w: innerWidth, h: innerHeight})`);
-  await ov.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: vw.w * 0.3, y: vw.h * 0.3 });
-  await sleep(200);
-  await ov.shot(join(dir, '5-overlay.png'));
-  const before = new Set((await targets()).filter((t) => t.url.includes('/editor/')).map((t) => t.id));
   await ov.drag(vw.w * 0.2, vw.h * 0.25, vw.w * 0.6, vw.h * 0.65);
-  const ed2T = await waitTarget((t) => t.url.includes('/editor/') && !before.has(t.id));
-  const ed2 = new Cdp(ed2T.webSocketDebuggerUrl);
-  await ed2.send('Runtime.enable'); await ed2.send('Page.enable');
+  await ov.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: vw.w * 0.75, y: vw.h * 0.4 });
+  await sleep(300);
+  await ov.shot(join(dir, '5-overlay.png'));
+  const ovErr = ov.errors();
+  check('no overlay console errors', ovErr.length === 0, ovErr.join(' | '));
+  // Enter closes the overlay, so its keyUp never gets a reply: don't wait for it.
+  void ov.key('Enter', 'Enter', 13).catch(() => {});
+  await sleep(300);
+  const size = await (async () => { for (let i = 0; i < 40; i++) { await sleep(250); const t = await ed.eval(`document.querySelector('.editor .statusbar span')?.textContent ?? ''`); if (t && !/cropped/.test(t) && !/^1600×1000/.test(t)) return t; } return null; })();
+  await ed.shot(join(dir, '6-editor-from-capture.png'));
+  check('region capture opens in the same window with the cropped image', !!size, String(size));
+  const editorTargets = (await targets()).filter((t) => t.url.includes('/app/')).length;
+  check('still one main window', editorTargets === 1, String(editorTargets));
+  const trayStrip = await ed.eval(`document.querySelectorAll('.tray-thumb').length`);
+  check('library tray lists captures', trayStrip >= 1, String(trayStrip));
+
+  // ---- G: tray command list and Settings via the CLI
+  run(['--tray']);
+  const tray = new Cdp((await waitTarget((t) => t.url.includes('/tray/'))).webSocketDebuggerUrl);
+  await tray.send('Runtime.enable'); await tray.send('Page.enable');
+  await sleep(1500);
+  await tray.shot(join(dir, '7-tray.png'));
+  const rows = await tray.eval(`document.querySelectorAll('.cmd-row').length`);
+  check('tray lists commands', rows >= 8, String(rows));
+  const trayErr = tray.errors();
+  check('no tray console errors', trayErr.length === 0, trayErr.join(' | '));
+  run(['--settings']);
+  const st = new Cdp((await waitTarget((t) => t.url.includes('/settings/'))).webSocketDebuggerUrl);
+  await st.send('Runtime.enable'); await st.send('Page.enable');
+  await sleep(1500);
+  await st.shot(join(dir, '8-settings.png'));
+  await st.eval(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Run checks')?.click()`);
+  await sleep(1200);
+  const stErr = st.errors();
+  check('no settings console errors', stErr.length === 0, stErr.join(' | '));
+  void st.eval(`window.magpie.winClose()`).catch(() => {});
+
+  // ---- H: close the main window → app stays resident (tray)
+  void ed.eval(`window.magpie.winClose()`).catch(() => {});
   await sleep(2000);
-  await ed2.shot(join(dir, '6-editor-from-capture.png'));
-  const size = await ed2.eval(`document.querySelector('.statusbar span')?.textContent`);
-  check('region capture opens editor with cropped image', !!size && !/1600 × 1000/.test(size), size);
+  check('app stays resident after closing the main window', main.exitCode === null);
 
-  // ---- G: home window via second instance with no args
-  run([]);
-  const home = new Cdp((await waitTarget((t) => t.url.includes('/home/'))).webSocketDebuggerUrl);
-  await home.send('Runtime.enable'); await home.send('Page.enable');
-  await sleep(1500);
-  await home.eval(`document.querySelector('.card button') && [...document.querySelectorAll('button')].find(b => b.textContent==='Run checks')?.click()`);
-  await sleep(1500);
-  await home.shot(join(dir, '7-home.png'));
-  const homeErr = home.errors();
-  check('no home console errors', homeErr.length === 0, homeErr.join(' | '));
-
-  // ---- H: close editor → app stays resident (tray)
-  await ed2.key('w', 'KeyW', 87, 2);
-  await sleep(1500);
-  check('app stays resident after closing an editor', main.exitCode === null);
-
-  // ---- I: quitting with editors open must still exit (editors flush first)
+  // ---- I: quitting with the main window open must still exit (it flushes first)
+  run(['--library']);
+  await sleep(2500);
   const exited = new Promise((r) => main.once('exit', () => r(true)));
   main.kill('SIGTERM');
   const ok = await Promise.race([exited, sleep(8000).then(() => false)]);
-  check('app quits with editors open', ok === true);
+  check('app quits with the main window open', ok === true);
 } catch (err) {
   results.push('ERROR ' + err.stack);
 } finally {

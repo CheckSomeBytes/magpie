@@ -99,7 +99,7 @@ export async function readRecord(file: FileStamp): Promise<CaptureRecord> {
     modifiedAt: manifest.modified,
     width: manifest.image.widthPx,
     height: manifest.image.heightPx,
-    appHint: null,
+    appHint: manifest.sourceApp?.trim() || null,
     ocrText: null,
     annotationCount: doc.annotations.length,
     annotationText: annotationText(doc),
