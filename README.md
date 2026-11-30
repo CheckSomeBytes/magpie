@@ -68,6 +68,19 @@ apps/desktop/
 - **Window capture:** on Linux it uses the portal's interactive picker (the only way to get one window on Wayland). On Windows it uses the overlay with z-ordered window snapping. Clicking a window in region mode also snaps on Windows.
 - **Known advisory:** `dbus-next` pins `xml2js@0.4` (prototype-pollution advisory). It only parses introspection XML from the local session bus. Replace it if the D-Bus layer gets swapped for an `ashpd` helper.
 
+## Pipelines and Repeat
+
+A pipeline says what happens to a capture: how to take it, what to do to the image, and where it goes. Edit them in Settings → Capture → Pipelines.
+
+- **Capture:** region, window or full screen, a 0–30 s delay, tags, an optional hotkey.
+- **Process** (in order): *Resize to fit* a maximum width and height (never scales up) and *Border* (width and colour). These apply to the saved and copied image only.
+- **Then:** any number of *Save to folder* steps (PNG, or JPEG with a quality; a name pattern with `{date} {time} {pipeline} {mode} {w} {h} {app}`; an empty folder means `<library>/Exports`), *Copy image*, *Copy path*, *Open editor*.
+- **The library always keeps the untouched capture** as a `.magpie`, whatever the pipeline does. Files are written as captured: annotations added in the editor afterwards are not in them.
+- **Run one** from the tray menu, the tray command list, its hotkey, `magpie --pipeline=<name>`, or pick it in the capture overlay's **Then** list (**P** steps through it). A plain capture uses *Default*, which follows the "After capture" settings.
+- **Repeat** (Ctrl+Alt+R, the tray, or `magpie --repeat`) runs the last capture's pipeline again. With *Same region on Repeat* on, it takes the same area of the screen without showing the overlay; that region is remembered until Magpie quits.
+- Not built yet: applying an annotation template as a step (templates live in the editor's storage), and steps that run after editing.
+- `shared/pipeline.ts` holds the model (pure, tested); `main/pipeline.ts` runs it. `scripts/smoke/run.sh pipeline` covers it end to end.
+
 ## Capture speed
 
 The hotkey has to feel instant, so the capture overlay is kept warm: a hidden overlay window (one per display on Windows) sits with its page loaded, and a capture only has to hand it the frame. The window is shown once the frame is drawn, so it never flashes empty. Each idle overlay costs one renderer process of memory.
@@ -128,7 +141,7 @@ Limitations: only downward scrolling is stitched. On Wayland the portal may ask 
 - **Paste** (Ctrl V): drops any clipboard image in as an image annotation. Its pixels are embedded in the `.magpie` under `assets/`, and unused assets are dropped on save.
 - **Style presets:** a "Presets" row in the properties panel for every tool. Save the current style under a name and click a preset to apply it.
 - **Templates:** the Templates menu saves the current annotations, positioned relative to the image size, and applies them to any capture as one undo step. Image annotations aren't included.
-- **Capture presets** (Settings → Capture presets): a mode, a 0–30 s delay, auto-tags, copy to clipboard, open the editor or save quietly to the library, and an optional hotkey. Run them from the tray **Presets** menu, the tray command list, or `magpie --preset=<name>`.
+- **Capture presets** became **pipelines**; see *Pipelines and Repeat* below. Old presets are carried over, and `magpie --preset=<name>` still works.
 
 ## Video (Phase 5)
 

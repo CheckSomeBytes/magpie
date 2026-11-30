@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { CAPTURE_MODES, CH, type CaptureMode, type LibraryQuery, type MainView, type OverlaySelection, type SavePayload, type Settings, type SettingsSection } from '../shared/ipc';
 import { setLaunchAtLogin } from './autostart';
-import { openProjectDialog, openProjectFile, runCapture, runPreset } from './capture-flow';
+import { openProjectDialog, openProjectFile, repeatCapture, runCapture, runPipeline } from './capture-flow';
 import { setOcrPaused } from './library/ocr';
 import { networkRequests } from './network';
 import { autosaveRoot } from './store/project-store';
@@ -98,15 +98,17 @@ export function setupIpc(): void {
   ipcMain.handle(CH.getSettings, () => settings.get());
   ipcMain.handle(CH.setSettings, async (_e, patch: Partial<Settings>) => {
     const next = await settings.update(patch);
-    if (patch.hotkeys || patch.capturePresets) registerHotkeys(next, (m) => void runCapture(m), runPreset);
+    if (patch.hotkeys || patch.pipelines || patch.repeatHotkey !== undefined) {
+      registerHotkeys(next, (m) => void runCapture(m), runPipeline, () => void repeatCapture());
+    }
     if (patch.launchAtLogin !== undefined) await setLaunchAtLogin(next.launchAtLogin);
     return { settings: next, hotkeys: hotkeyStatus() };
   });
   ipcMain.handle(CH.hotkeyStatus, () => hotkeyStatus());
   ipcMain.on(CH.suspendHotkeys, (_e, s: boolean) => suspendHotkeys(Boolean(s)));
-  ipcMain.handle(CH.chooseFolder, async (e) => {
+  ipcMain.handle(CH.chooseFolder, async (e, title?: string) => {
     const win = BrowserWindow.fromWebContents(e.sender) ?? undefined;
-    const opts = { title: 'Choose captures folder', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
+    const opts = { title: typeof title === 'string' && title ? title.slice(0, 80) : 'Choose captures folder', properties: ['openDirectory', 'createDirectory'] as Array<'openDirectory' | 'createDirectory'> };
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     return res.canceled ? null : res.filePaths[0] ?? null;
   });
@@ -117,9 +119,13 @@ export function setupIpc(): void {
   ipcMain.handle(CH.importStamp, (e) => stamps.importStamp(BrowserWindow.fromWebContents(e.sender) ?? undefined));
   ipcMain.handle(CH.saveStamp, (_e, name: string, png: Uint8Array) => stamps.saveStamp(String(name ?? ''), png));
   ipcMain.handle(CH.deleteStamp, (_e, id: string) => stamps.deleteStamp(String(id)));
-  ipcMain.on(CH.runPreset, (_e, id: string) => {
+  ipcMain.on(CH.runPipeline, (_e, id: string) => {
     hideTrayWindow();
-    runPreset(String(id));
+    runPipeline(String(id));
+  });
+  ipcMain.on(CH.repeatCapture, () => {
+    hideTrayWindow();
+    void repeatCapture();
   });
   ipcMain.handle(CH.libraryOcrText, (_e, id: number) => library.lib().ocrText(Number(id)));
 

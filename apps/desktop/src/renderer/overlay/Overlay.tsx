@@ -91,6 +91,13 @@ export function Overlay() {
   /** Set once the frame is on screen; work that isn't needed for first paint waits for it. */
   const [settled, setSettled] = useState(false);
   const [mode, setModeState] = useState<Mode>('region');
+  /** What happens to this capture; read from a ref so the commit callbacks stay stable. */
+  const [pipelineId, setPipelineIdState] = useState('');
+  const pipelineRef = useRef('');
+  const setPipelineId = useCallback((id: string) => {
+    pipelineRef.current = id;
+    setPipelineIdState(id);
+  }, []);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLCanvasElement>(null);
@@ -127,12 +134,13 @@ export function Overlay() {
       const imgs = await Promise.all(i.frames.map(decodeFrame));
       setInit(i);
       setModeState(i.mode);
+      setPipelineId(i.pipelineId);
       setDisplayId(i.displayId ?? i.displays[0]?.info.id ?? null);
       setFrames(imgs);
     });
     const off = api.onOverlayDisplay(setDisplayId);
     return off;
-  }, []);
+  }, [setPipelineId]);
 
   const display: DisplayInfo | null = useMemo(() => init?.displays.find((d) => d.info.id === displayId)?.info ?? null, [init, displayId]);
   const frame = display && init ? (frames[init.frameIndex[display.id] ?? 0] ?? null) : null;
@@ -468,20 +476,31 @@ export function Overlay() {
     let r = s.sel;
     if (!r && e.mode === 'window') r = hoveredWindow(s.pointer)?.rect ?? null;
     if (!r || r.width < 1 || r.height < 1) {
-      api.overlayCommit({ kind: 'full', displayId: d.id });
+      api.overlayCommit({ kind: 'full', displayId: d.id, pipelineId: pipelineRef.current });
       return;
     }
     const kx = d.bounds.width / window.innerWidth;
     const ky = d.bounds.height / window.innerHeight;
     const rect = rectFromPoints(r.x * kx, r.y * ky, (r.x + r.width) * kx, (r.y + r.height) * ky);
-    api.overlayCommit({ kind: 'region', displayId: d.id, rect, windowTitle: titleFor(r) });
+    api.overlayCommit({ kind: 'region', displayId: d.id, rect, windowTitle: titleFor(r), pipelineId: pipelineRef.current });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const commitFull = useCallback(() => {
     const d = env.current?.display;
-    if (d) api.overlayCommit({ kind: 'full', displayId: d.id });
+    if (d) api.overlayCommit({ kind: 'full', displayId: d.id, pipelineId: pipelineRef.current });
   }, []);
+
+  /** P steps through the pipelines. */
+  const cyclePipeline = useCallback(
+    (back: boolean) => {
+      const list = init?.pipelines ?? [];
+      if (list.length < 2) return;
+      const i = Math.max(0, list.findIndex((p) => p.id === pipelineRef.current));
+      setPipelineId(list[(i + (back ? list.length - 1 : 1)) % list.length]!.id);
+    },
+    [init, setPipelineId],
+  );
 
   const setMode = useCallback(
     (m: Mode) => {
@@ -571,6 +590,7 @@ export function Overlay() {
       else if (k === 'w') setMode('window');
       else if (k === 'f') commitFull();
       else if (k === 'l') api.overlayCommit({ kind: 'switch', mode: 'scroll' });
+      else if (k === 'p') cyclePipeline(e.shiftKey);
       else if (e.key.startsWith('Arrow') && s.sel) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -606,7 +626,7 @@ export function Overlay() {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [applyOp, commit, commitFull, schedule, setMode]);
+  }, [applyOp, commit, commitFull, cyclePipeline, schedule, setMode]);
 
   const onPointerMove = (e: React.PointerEvent) => {
     const s = st.current;
@@ -739,6 +759,27 @@ export function Overlay() {
               <Keycaps keys={['Shift', 'R']} />
             </button>
             <span className="sep" />
+            {init!.pipelines.length > 1 && (
+              <label className="then" title={init!.pipelines.find((p) => p.id === pipelineId)?.summary}>
+                <span className="muted">Then</span>
+                <select
+                  aria-label="What happens to this capture"
+                  value={pipelineId}
+                  onChange={(e) => {
+                    setPipelineId(e.target.value);
+                    e.target.blur(); // keys go back to the overlay
+                  }}
+                  onKeyDown={stop}
+                >
+                  {init!.pipelines.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <Keycaps keys={['P']} />
+              </label>
+            )}
             <button className="act" onClick={commit}>
               <Keycaps keys={['Enter']} />
               Capture

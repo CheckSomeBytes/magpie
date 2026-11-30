@@ -15,7 +15,7 @@
  */
 import { BrowserWindow, screen, type Display, type WebContents } from 'electron';
 import type { CaptureResult } from '../capture';
-import { CH, type OverlayInit, type OverlaySelection, type WindowRect } from '../../shared/ipc';
+import { CH, type OverlayInit, type OverlaySelection, type PipelineChoice, type WindowRect } from '../../shared/ipc';
 import { createAppWindow } from './common';
 
 /** Show the window anyway if the page hasn't reported its first draw by then. */
@@ -44,6 +44,8 @@ interface Session {
   t0: number;
   drawn: boolean;
   painted: boolean;
+  /** What the overlay's "then" picker offers, and what it starts on. */
+  pick: { pipelines: PipelineChoice[]; pipelineId: string };
 }
 
 interface Warm {
@@ -188,12 +190,13 @@ export function openOverlay(
   mode: 'region' | 'window',
   windows: WindowRect[],
   t0 = performance.now(),
+  pick: { pipelines: PipelineChoice[]; pipelineId: string } = { pipelines: [], pipelineId: '' },
 ): Promise<OverlaySelection | null> {
   if (session) return Promise.resolve(null);
   if (warmTimer) clearTimeout(warmTimer);
   warmTimer = null;
   return new Promise((resolve) => {
-    const s: Session = { capture, mode, windows, wins: new Map(), resolve, t0, drawn: false, painted: false };
+    const s: Session = { capture, mode, windows, wins: new Map(), resolve, t0, drawn: false, painted: false, pick };
     session = s;
     if (process.platform === 'linux') openLinux(s);
     else openPerDisplay(s);
@@ -302,6 +305,8 @@ function initFor(s: Session, entry: OverlayWin): OverlayInit {
     mode: s.mode,
     source: s.capture.source,
     capturedAt: s.capture.capturedAt,
+    pipelines: s.pick.pipelines,
+    pipelineId: s.pick.pipelineId,
   };
 }
 

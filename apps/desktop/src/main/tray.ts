@@ -2,7 +2,7 @@ import { app, Menu, nativeImage, shell, Tray } from 'electron';
 import { mkdir } from 'node:fs/promises';
 import trayIconPath from '../../resources/icons/tray.png?asset';
 import traySymbolicPath from '../../resources/icons/tray-symbolic.png?asset';
-import { openProjectDialog, runCapture, runPreset } from './capture-flow';
+import { openProjectDialog, repeatCapture, runCapture, runPipeline } from './capture-flow';
 import { settings } from './settings';
 import { autosaveRoot } from './store/project-store';
 import { showMain } from './windows/main';
@@ -28,15 +28,16 @@ export function createTray(): Tray {
   tray = new Tray(icon);
   tray.setToolTip('Magpie');
   const build = () => {
-    const presets = settings.get().capturePresets;
+    const pipelines = settings.get().pipelines;
     return Menu.buildFromTemplate([
       { label: 'Capture Region', click: () => void runCapture('region') },
       { label: 'Capture Window', click: () => void runCapture('window') },
       { label: 'Capture Full Screen', click: () => void runCapture('full') },
       { label: 'Scrolling Capture', click: () => void runCapture('scroll') },
       { label: 'Record Video (start/stop)', click: () => void runCapture('video') },
-      ...(presets.length
-        ? [{ label: 'Presets', submenu: presets.map((p) => ({ label: p.name, click: () => runPreset(p.id) })) }]
+      { label: 'Repeat Last Capture', click: () => void repeatCapture() },
+      ...(pipelines.length
+        ? [{ label: 'Pipelines', submenu: pipelines.map((p) => ({ label: p.name, click: () => runPipeline(p.id) })) }]
         : []),
       { type: 'separator' },
       { label: 'Command list…', click: () => showTrayWindow() },
@@ -57,7 +58,7 @@ export function createTray(): Tray {
   };
   const menu = build();
   settings.onChange((next, prev) => {
-    if (next.capturePresets !== prev.capturePresets) tray?.setContextMenu(build());
+    if (next.pipelines !== prev.pipelines) tray?.setContextMenu(build());
   });
   tray.setContextMenu(menu);
   // Windows: left click opens the command list. (GNOME AppIndicator only shows the menu.)

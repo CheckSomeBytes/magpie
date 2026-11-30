@@ -1,7 +1,7 @@
 import { app, dialog } from 'electron';
 import { parseCli, type CliCommand } from '../shared/cli';
 import { APP_ID } from '../shared/constants';
-import { openProjectFile, runCapture, runPreset } from './capture-flow';
+import { openProjectFile, runCapture, repeatCapture, runPipeline } from './capture-flow';
 import { disconnectBus } from './capture/portal-dbus';
 import { runDoctor } from './doctor';
 import { registerHotkeys, unregisterAllHotkeys } from './hotkeys';
@@ -58,8 +58,12 @@ function handleCli(cmd: CliCommand): boolean {
     void runCapture(cmd.capture);
     acted = true;
   }
-  if (cmd.preset) {
-    runPreset(cmd.preset);
+  if (cmd.pipeline) {
+    runPipeline(cmd.pipeline);
+    acted = true;
+  }
+  if (cmd.repeat) {
+    void repeatCapture();
     acted = true;
   }
   if (cmd.library) {
@@ -97,7 +101,7 @@ async function start(): Promise<void> {
   // Index in the background; never block startup on it.
   initOcr();
   initLibrary().catch((err) => console.error('[library] init failed', err));
-  const hotkeys = registerHotkeys(settings.get(), (mode) => void runCapture(mode), runPreset);
+  const hotkeys = registerHotkeys(settings.get(), (mode) => void runCapture(mode), runPipeline, () => void repeatCapture());
 
   // Keep the capture overlay loaded and hidden so a hotkey doesn't wait on a new window.
   initOverlayPrewarm();

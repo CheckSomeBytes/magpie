@@ -3,6 +3,7 @@
  * Renderers only ever see `MagpieApi` (exposed by the preload on window.magpie).
  */
 import type { AnnotationDoc, AnnotationType, DisplayInfo, Manifest, Rect } from '@magpie/format';
+import type { Pipeline } from './pipeline';
 
 export const CAPTURE_MODES = ['region', 'window', 'full', 'scroll', 'video'] as const;
 export type CaptureMode = (typeof CAPTURE_MODES)[number];
@@ -15,26 +16,14 @@ export const CAPTURE_MODE_LABELS: Record<CaptureMode, string> = {
 };
 export type LinuxRegionMode = 'overlay' | 'editor-crop';
 
-/** Named capture profile (Phase 4): mode + delay + what to do with the result. */
-export interface CapturePreset {
+export type { Pipeline, ProcessStep, OutputStep, PipelineMode } from './pipeline';
+
+/** A pipeline as the overlay's picker shows it. */
+export interface PipelineChoice {
   id: string;
   name: string;
-  mode: 'region' | 'window' | 'full';
-  delaySec: number;
-  copyToClipboard: boolean;
-  /** false = save to the library quietly (a notification confirms). */
-  openEditor: boolean;
-  tags: string[];
-  /** Optional global hotkey. */
-  hotkey: string;
-}
-
-export interface CaptureOptions {
-  delayMs?: number;
-  tags?: string[];
-  copy?: boolean;
-  openEditor?: boolean;
-  title?: string;
+  /** What it does, in a few words. */
+  summary: string;
 }
 
 export interface Settings {
@@ -50,7 +39,12 @@ export interface Settings {
   launchAtLogin: boolean;
   /** Read text in captures in the background so library search finds it (Phase 4). */
   ocrEnabled: boolean;
-  capturePresets: CapturePreset[];
+  /** Named capture pipelines: how to capture, how to process, where it goes. */
+  pipelines: Pipeline[];
+  /** Global hotkey for "Repeat last capture". */
+  repeatHotkey: string;
+  /** The pipeline the last still capture ran through; what Repeat runs. */
+  lastPipelineId: string | null;
   /** Video (Phase 5): record the microphone too. */
   recordMic: boolean;
   /** Video (Phase 5, Windows only): record system audio (loopback). */
@@ -60,8 +54,8 @@ export interface Settings {
 }
 
 export interface HotkeyStatus {
-  /** Capture mode, or `preset:<id>`. */
-  mode: CaptureMode | `preset:${string}`;
+  /** Capture mode, 'repeat', or `pipeline:<id>`. */
+  mode: CaptureMode | 'repeat' | `pipeline:${string}`;
   accelerator: string;
   ok: boolean;
   /** Why it isn't bound, in a few words ("Held by Snipping Tool"). */
@@ -116,15 +110,19 @@ export interface OverlayInit {
   source: 'portal' | 'desktopCapturer';
   /** ISO time the frame was grabbed. */
   capturedAt: string;
+  /** What can happen to this capture; the first entry is the built-in default. */
+  pipelines: PipelineChoice[];
+  /** The one this capture was started with. */
+  pipelineId: string;
 }
 
 export type OverlaySelection =
   /** rect is logical, relative to the display's top-left. */
-  | { kind: 'region'; displayId: string; rect: Rect; windowTitle?: string }
+  | { kind: 'region'; displayId: string; rect: Rect; windowTitle?: string; pipelineId?: string }
   /** Send the whole display to the editor with crop active. */
   | { kind: 'display'; displayId: string }
   /** Capture the whole display as-is (Full mode, F). */
-  | { kind: 'full'; displayId: string }
+  | { kind: 'full'; displayId: string; pipelineId?: string }
   /** Close the overlay and start another capture flow (L, Shift+R). */
   | { kind: 'switch'; mode: 'scroll' | 'video' };
 
@@ -333,7 +331,7 @@ export interface MagpieApi {
   setSettings(patch: Partial<Settings>): Promise<{ settings: Settings; hotkeys: HotkeyStatus[] }>;
   getHotkeyStatus(): Promise<HotkeyStatus[]>;
   suspendHotkeys(suspended: boolean): void;
-  chooseFolder(): Promise<string | null>;
+  chooseFolder(title?: string): Promise<string | null>;
   runDoctor(): Promise<DoctorItem[]>;
 
   copyText(text: string): Promise<void>;
@@ -341,7 +339,10 @@ export interface MagpieApi {
   importStamp(): Promise<CustomStamp | null>;
   saveStamp(name: string, png: Uint8Array): Promise<CustomStamp>;
   deleteStamp(id: string): Promise<void>;
-  runPreset(id: string): void;
+  /** Run a pipeline by id or name. */
+  runPipeline(id: string): void;
+  /** Run the last capture's pipeline again. */
+  repeatCapture(): void;
 
   /** OCR worker window only. */
   onOcrJob(cb: (job: OcrJob) => void): () => void;
@@ -433,7 +434,8 @@ export const CH = {
   importStamp: 'stamps:import',
   saveStamp: 'stamps:save',
   deleteStamp: 'stamps:delete',
-  runPreset: 'app:run-preset',
+  runPipeline: 'app:run-pipeline',
+  repeatCapture: 'app:repeat-capture',
   ocrJob: 'ocr:job',
   ocrResult: 'ocr:result',
   ocrReady: 'ocr:ready',

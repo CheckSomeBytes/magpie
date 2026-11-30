@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { CAPTURE_MODES, CAPTURE_MODE_LABELS, type DoctorItem, type HotkeyStatus, type LinuxRegionMode, type Settings, type SettingsSection } from '../../shared/ipc';
+import { acceleratorLabel } from '../../shared/accelerator';
+import { assignHotkey } from '../../shared/hotkeys';
 import { api } from '../shared/api';
 import { Badge, Glyph, Keycaps, LocalBadge, Switch, errText, fmtBytes, fmtCount, shortPath } from '../shared/ui';
 import { SECTION_TITLES, type Ctx } from './ctx';
 import { HotkeyRecorder, RecordingHint } from './HotkeyRecorder';
-import { PresetsEditor } from './Presets';
+import { PipelinesEditor } from './Pipelines';
 
 // ---- layout pieces -----------------------------------------------------------
 
@@ -136,12 +138,12 @@ export function CaptureSection({ ctx }: { ctx: Ctx }) {
         </Group>
       )}
       <Group title="After capture">
-        <SwitchRow ctx={ctx} id="copy" k="copyOnCapture" label="Copy every capture to the clipboard" />
+        <SwitchRow ctx={ctx} id="copy" k="copyOnCapture" label="Copy every capture to the clipboard" hint="For plain captures. A pipeline decides for itself." />
         <SwitchRow ctx={ctx} id="png" k="exportPngOnSave" label="Also write a .png next to the project on save" extra={<Keycaps keys={['Ctrl', 'S']} />} />
         <SwitchRow ctx={ctx} id="open-editor" k="openEditorAfterCapture" label="Open the editor after capture" hint={settings.openEditorAfterCapture ? undefined : 'Captures go to the library quietly.'} />
       </Group>
-      <Group title="Presets">
-        <PresetsEditor ctx={ctx} />
+      <Group title="Pipelines">
+        <PipelinesEditor ctx={ctx} />
       </Group>
     </Section>
   );
@@ -152,30 +154,25 @@ export function CaptureSection({ ctx }: { ctx: Ctx }) {
 interface HotkeyLine {
   key: string;
   label: string;
-  preset: boolean;
+  /** A few words after the label ("pipeline"). */
+  kind?: string;
   accelerator: string;
   commit: (acc: string) => void;
 }
 
 export function HotkeysSection({ ctx }: { ctx: Ctx }) {
   const { settings } = ctx;
+  const commit = (key: string, label: string) => (acc: string) => {
+    const { patch, movedFrom } = assignHotkey(ctx.settings, key, acc);
+    void ctx.patch(patch).then(() => {
+      if (movedFrom) ctx.toast('teal', `${acceleratorLabel(acc)} moved from ${movedFrom} to ${label}`);
+    });
+  };
+  const line = (key: string, label: string, accelerator: string, kind?: string): HotkeyLine => ({ key, label, accelerator, commit: commit(key, label), ...(kind ? { kind } : {}) });
   const lines: HotkeyLine[] = [
-    ...CAPTURE_MODES.map((m) => ({
-      key: m,
-      label: CAPTURE_MODE_LABELS[m],
-      preset: false,
-      accelerator: settings.hotkeys[m],
-      commit: (acc: string) => void ctx.patch((s) => ({ hotkeys: { ...s.hotkeys, [m]: acc } })),
-    })),
-    ...settings.capturePresets
-      .filter((p) => p.hotkey)
-      .map((p) => ({
-        key: `preset:${p.id}`,
-        label: p.name,
-        preset: true,
-        accelerator: p.hotkey,
-        commit: (acc: string) => void ctx.patch((s) => ({ capturePresets: s.capturePresets.map((x) => (x.id === p.id ? { ...x, hotkey: acc } : x)) })),
-      })),
+    ...CAPTURE_MODES.map((m) => line(m, CAPTURE_MODE_LABELS[m], settings.hotkeys[m])),
+    line('repeat', 'Repeat last capture', settings.repeatHotkey),
+    ...settings.pipelines.filter((p) => p.hotkey).map((p) => line(`pipeline:${p.id}`, p.name, p.hotkey, 'pipeline')),
   ];
   return (
     <Section id="hotkeys">
@@ -226,7 +223,7 @@ function HotkeyRow({ line, status, ctx }: { line: HotkeyLine; status: HotkeyStat
       <div className="srow-label">
         <span className="lbl">
           {line.label}
-          {line.preset && <span className="muted hk-kind"> · preset</span>}
+          {line.kind && <span className="muted hk-kind"> · {line.kind}</span>}
         </span>
       </div>
       <div className="srow-ctl">

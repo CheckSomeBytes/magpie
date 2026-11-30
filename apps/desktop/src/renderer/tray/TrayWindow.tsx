@@ -86,9 +86,20 @@ export function TrayWindow() {
         run: () => (unbound ? api.openSettings('hotkeys', m) : api.capture(m)),
       });
     }
-    for (const p of settings?.capturePresets ?? []) {
+    if (match('Repeat last capture')) {
+      const last = settings?.pipelines.find((p) => p.id === settings.lastPipelineId);
+      out.push({
+        id: 'cap:repeat',
+        group: 'capture',
+        label: last ? `Repeat last capture · ${last.name}` : 'Repeat last capture',
+        icon: 'region',
+        right: <Keycaps accelerator={settings?.repeatHotkey ?? ''} />,
+        run: () => api.repeatCapture(),
+      });
+    }
+    for (const p of settings?.pipelines ?? []) {
       if (!match(p.name)) continue;
-      out.push({ id: `preset:${p.id}`, group: 'capture', label: p.name, icon: 'region', right: <Keycaps accelerator={p.hotkey} />, run: () => api.runPreset(p.id) });
+      out.push({ id: `pipeline:${p.id}`, group: 'capture', label: p.name, icon: 'region', right: <Keycaps accelerator={p.hotkey} />, run: () => api.runPipeline(p.id) });
     }
     for (const it of recent) {
       out.push({

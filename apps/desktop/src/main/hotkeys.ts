@@ -11,7 +11,8 @@ let status: HotkeyStatus[] = [];
 export function registerHotkeys(
   s: Settings,
   onCapture: (mode: CaptureMode) => void,
-  onPreset: (id: string) => void,
+  onPipeline: (id: string) => void,
+  onRepeat: () => void,
 ): HotkeyStatus[] {
   globalShortcut.unregisterAll();
   const bind = (mode: HotkeyStatus['mode'], accelerator: string, fn: () => void): HotkeyStatus => {
@@ -28,7 +29,8 @@ export function registerHotkeys(
   };
   status = [
     ...(Object.keys(s.hotkeys) as CaptureMode[]).map((mode) => bind(mode, s.hotkeys[mode], () => onCapture(mode))),
-    ...s.capturePresets.filter((p) => p.hotkey).map((p) => bind(`preset:${p.id}`, p.hotkey, () => onPreset(p.id))),
+    ...(s.repeatHotkey ? [bind('repeat', s.repeatHotkey, onRepeat)] : []),
+    ...s.pipelines.filter((p) => p.hotkey).map((p) => bind(`pipeline:${p.id}`, p.hotkey, () => onPipeline(p.id))),
   ];
   return status;
 }

@@ -48,13 +48,14 @@ export function findEntries(s: Settings, isLinux: boolean, isWindows: boolean, m
     { target: 's-copy', section: 'capture', label: 'Copy every capture to the clipboard', keywords: 'clipboard paste' },
     { target: 's-png', section: 'capture', label: 'Also write a .png next to the project on save', keywords: 'export png image ctrl s' },
     { target: 's-open-editor', section: 'capture', label: 'Open the editor after capture', keywords: 'editor quiet library' },
-    { target: 's-presets', section: 'capture', label: 'Capture presets', keywords: 'preset delay timer tags profile' },
+    { target: 's-pipelines', section: 'capture', label: 'Capture pipelines', keywords: 'pipeline preset profile delay timer tags save folder png jpeg resize border export repeat' },
   );
   for (const [mode, label] of Object.entries(modeLabels)) {
     e.push({ target: `hk-${mode}`, section: 'hotkeys', label: `${label} hotkey`, keywords: 'shortcut keyboard binding keys' });
   }
-  for (const p of s.capturePresets) {
-    if (p.hotkey) e.push({ target: `hk-preset:${p.id}`, section: 'hotkeys', label: `${p.name} hotkey`, keywords: 'preset shortcut keyboard binding' });
+  e.push({ target: 'hk-repeat', section: 'hotkeys', label: 'Repeat last capture hotkey', keywords: 'repeat again same shortcut keyboard binding' });
+  for (const p of s.pipelines) {
+    if (p.hotkey) e.push({ target: `hk-pipeline:${p.id}`, section: 'hotkeys', label: `${p.name} hotkey`, keywords: 'pipeline preset shortcut keyboard binding' });
   }
   e.push(
     { target: 's-folder', section: 'storage', label: 'Library folder', keywords: 'captures folder location directory path save autosave' },
