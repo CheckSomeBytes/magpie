@@ -79,4 +79,6 @@ jobs:
         run: |
           # Replace any earlier (incomplete) release for this tag; keep the tag.
           gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" out/* --verify-tag --title "Magpie ${TAG#v}" --notes-file .github/release-notes.md
+          # A tag with a suffix (v1.1.0-beta.1) is a pre-release and never becomes "Latest".
+          pre=(); [[ "$TAG" == *-* ]] && pre=(--prerelease --latest=false)
+          gh release create "$TAG" out/* --verify-tag --title "Magpie ${TAG#v}" --notes-file .github/release-notes.md "${pre[@]}"
